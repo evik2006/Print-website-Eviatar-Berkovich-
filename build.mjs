@@ -32,7 +32,13 @@ function page({ path, title, description, image, imageAlt, jsonld, print }) {
   let html = template;
   html = html.replace(/<title>[^<]*<\/title>/, `<title>${esc(title)}</title>`);
   html = html.replace(/<meta name="description" content="[^"]*">/, `<meta name="description" content="${esc(description)}">`);
-  html = fill(html, '</head>', `  <link rel="canonical" href="${url}">
+  // Start the nearest photos downloading at once, in parallel with the 3D set-up: the phone-size
+  // versions on touch screens, full size elsewhere (the same files the gallery then asks for).
+  const near = print ? [print] : PRINTS.filter((p) => p.slot <= 1);
+  const preload = near.map((p) => `  <link rel="preload" as="image" href="/${p.src.replace('photos/', 'photos/m/')}" media="(pointer: coarse), (max-width: 720px)">
+  <link rel="preload" as="image" href="/${p.src}" media="(pointer: fine) and (min-width: 721px)">`).join('\n');
+  html = fill(html, '</head>', `${preload}
+  <link rel="canonical" href="${url}">
   <meta property="og:type" content="${print ? 'product' : 'website'}">
   <meta property="og:site_name" content="Eviatar Berkovich Prints">
   <meta property="og:locale" content="he_IL">
@@ -85,6 +91,10 @@ const files = [
   'assets/logo-mark.png', 'assets/loupe.svg', 'assets/loupe-out.svg', 'assets/og.jpg',
   'fonts/FbHatzofe-Regular.otf', 'fonts/FbHatzofe-Bold.otf', 'fonts/Bootzy TM Regular.otf', 'fonts/Trattatello.ttf',
   ...PRINTS.map((p) => p.src),
+  // Phone-size (1024 px) and tiny preview (64 px) versions, made from the full photo with
+  // `sips -Z 1024 -s formatOptions 80` and `sips -Z 64 -s formatOptions 70` (see README).
+  ...PRINTS.map((p) => p.src.replace('photos/', 'photos/m/')),
+  ...PRINTS.map((p) => p.src.replace('photos/', 'photos/t/')),
 ];
 for (const f of files) {
   if (!existsSync(f)) throw new Error(`build: missing ${f}`);

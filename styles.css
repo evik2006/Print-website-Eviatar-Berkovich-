@@ -122,7 +122,11 @@ body.is-grid .stage { cursor: default; }
 body.is-grid .stage.is-hover { cursor: pointer; }
 
 /* ---------- Gallery ---------- */
-.gallery { position: fixed; inset: 0; }
+.gallery {
+  /* The largest viewport: on phones the 3D view keeps its size while the address bar slides in and
+     out (it is simply covered at the bottom for a moment), instead of being stretched and redrawn. */
+  position: fixed; top: 0; left: 0; right: 0; height: 100vh; height: 100lvh;
+}
 .stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
 .stage.is-hover { cursor: pointer; }
 .scroll-track { width: 1px; }
@@ -152,6 +156,7 @@ body.is-focused .gallery::after { opacity: 0; }
 .caption { z-index: 1; }
 .caption {
   position: absolute; left: 50%; bottom: clamp(28px, 7vh, 72px); transform: translateX(-50%);
+  bottom: calc(clamp(28px, 7svh, 72px) + 100lvh - 100dvh);   /* always above the browser's bottom bar */
   text-align: center; width: min(560px, calc(100% - 2 * var(--gutter)));
   transition: opacity 0.5s var(--ease), transform 0.5s var(--ease);
 }

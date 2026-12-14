@@ -20,7 +20,12 @@ Pushing to the GitHub repository's main branch deploys to Vercel. Vercel runs `n
 
 ## Add or change prints
 
-1. Put the image in `photos/`, named `<slug>-eviatar-berkovich.jpg` (JPG, about 2000px on the long edge).
+1. Put the image in `photos/`, named `<slug>-eviatar-berkovich.jpg` (JPG, about 2000px on the long edge), and make its phone and preview versions (macOS):
+   ```
+   cd photos && f=<slug>-eviatar-berkovich.jpg
+   sips -Z 1024 -s format jpeg -s formatOptions 80 "$f" --out "m/$f"
+   sips -Z 64 -s format jpeg -s formatOptions 70 "$f" --out "t/$f"
+   ```
 2. Add it to `PRINTS` in `prints.js` with `slug` (the page address), `title`, and `alt` (a one-sentence Hebrew description of the photo, used for screen readers and Google). `slot` is the wall position; to hang two prints one above the other, give both the same `slot` and add `tier: 'up'` / `tier: 'bottom'`.
 
 Prices are in `SIZES` in `prints.js`. The edition size, contact details and site address are in `SHOP`.

@@ -12,7 +12,13 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isNarrow = () => innerWidth <= 720;
-const baseFov = () => (innerWidth < innerHeight ? 66 : 48);
+// Phones and tablets (touch first): lighter rendering settings and smaller gallery photos.
+const COARSE = matchMedia('(pointer: coarse)').matches;
+// Size of the 3D view. The canvas fills the *largest* viewport (CSS 100lvh), so it keeps its size
+// while a phone's address bar slides in and out; it only changes on rotation or a window resize.
+const view = { w: innerWidth, h: innerHeight };
+const tallPhone = () => isNarrow() && view.h > view.w;
+const baseFov = () => (view.w < view.h ? (tallPhone() ? 62 : 66) : 48);
 const SHEET = 0.62; // share of the screen covered by the product sheet on phones
 
 /* ------------------------------------------------------------------ */
@@ -66,13 +72,22 @@ PRINTS.forEach((p) => { state.choice[p.id] = { size: '30x45', finish: 'paper' };
 /* ------------------------------------------------------------------ */
 
 const canvas = $('.stage');
+// Ask for the next frame to be drawn, with the lamp's shadow redrawn (see "Drawing on demand").
+let invalidate = () => {};
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' });   // stencil: photos mask the lamp beam
-renderer.setPixelRatio(Math.min(devicePixelRatio, isNarrow() ? 1.5 : 2));
+// Phones: at most 1.5 device pixels per CSS pixel (sharp, and a third of the work of 3x). If a phone
+// still can't keep up while moving, this steps down to 1 (see adaptResolution).
+let pixelRatio = Math.min(devicePixelRatio, COARSE || isNarrow() ? 1.5 : 2);
+renderer.setPixelRatio(pixelRatio);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// The lamp's shadow depends on the lamp and the objects, not on the camera: it is redrawn only when
+// something in the scene changes, never just because the visitor walks.
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 
 const FOG = new THREE.Color('#bdb7ad');
 const scene = new THREE.Scene();
@@ -113,28 +128,39 @@ function paintNoise(g, w, h, { scales = [4, 8, 16, 48, 160], alpha = 0.06, seed 
   for (const n of scales) {
     const small = canvasOf(n, Math.max(1, Math.round((n * h) / w)), (sg, sw, sh) => {
       const img = sg.createImageData(sw, sh);
-      for (let i = 0; i < sw * sh; i++) {
+      const px = img.data;   // read once: ImageData.data is a getter, slow inside a per-pixel loop
+      for (let i = 0, o = 0; i < sw * sh; i++, o += 4) {
         const v = rnd() * 255;
-        img.data.set([v, v, v, 255], i * 4);
+        px[o] = v; px[o + 1] = v; px[o + 2] = v; px[o + 3] = 255;
       }
       sg.putImageData(img, 0, 0);
     });
+    // The coarse layers are enlarged in two steps: high quality to a quarter of the size, then a plain
+    // enlargement (visually the same: under half a level out of 255 on average; 35-40% faster).
+    let src = small; let quality = 'high';
+    if (small.width * 64 <= w) {
+      const mw = Math.min(Math.round(w / 4), small.width * 16); const mh = Math.max(1, Math.round((mw * h) / w));
+      src = canvasOf(mw, mh, (mg) => { mg.imageSmoothingEnabled = true; mg.imageSmoothingQuality = 'high'; mg.drawImage(small, 0, 0, mw, mh); });
+      quality = 'low';
+    }
     g.globalAlpha = alpha;
     g.imageSmoothingEnabled = true;
-    g.imageSmoothingQuality = 'high';
+    g.imageSmoothingQuality = quality;
     g.globalCompositeOperation = 'overlay';
-    g.drawImage(small, 0, 0, w, h);
+    g.drawImage(src, 0, 0, w, h);
   }
   g.globalAlpha = 1;
   g.globalCompositeOperation = 'source-over';
 }
 
 function grain(g, w, h, amount = 10, seed = 7) {
-  const img = g.getImageData(0, 0, w, h);
-  const rnd = rng(seed);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const d = (rnd() - 0.5) * amount;
-    img.data[i] += d; img.data[i + 1] += d; img.data[i + 2] += d;
+  const img = g.getImageData(0, 0, g.canvas.width, g.canvas.height);   // device pixels, whatever the drawing scale
+  const px = img.data; const n = px.length;   // same pixels as before, without re-reading the getter
+  let s = seed;                               // rng(seed), inlined for the hot loop
+  for (let i = 0; i < n; i += 4) {
+    s = (s * 16807) % 2147483647;
+    const d = (s / 2147483647 - 0.5) * amount;
+    px[i] += d; px[i + 1] += d; px[i + 2] += d;
   }
   g.putImageData(img, 0, 0);
 }
@@ -154,7 +180,11 @@ const CONCRETE_SPAN = 4.8;
 function concreteCanvas(seed, bump = false) {
   const W = 1536; const H = 1344; const pxm = W / CONCRETE_SPAN;
   const yAt = (m) => (ROOM_H - m) * pxm;   // height above the floor -> canvas y
-  return canvasOf(W, H, (g) => {
+  // Phones paint it at 75% (240 px per metre): a phone screen never shows the wall finer than that,
+  // so it looks the same, at about half the painting time. Drawn in the same coordinates, scaled.
+  const S = COARSE ? 0.75 : 1;
+  return canvasOf(Math.round(W * S), Math.round(H * S), (g) => {
+    g.scale(S, S);
     const rnd = rng(seed);
     g.fillStyle = bump ? '#808080' : '#b8b2a7';
     g.fillRect(0, 0, W, H);
@@ -647,24 +677,14 @@ const exhibits = PRINTS.map((print, i) => {
   };
   group.add(ex.holder);
 
-  loader.load(print.src, (t) => {
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    ex.aspect = t.image.width / t.image.height;
-    photoMat.emissiveMap = t;
-    photoMat.emissiveIntensity = 1;
-    photoMat.color.set('#000000');      // no diffuse: the lamp can't warm or brighten the image
-    photoMat.toneMapped = false;        // no tone curve: pixel values stay the file's
-    photoMat.needsUpdate = true;
-    relayout(ex);
-    markLoaded();
-  }, undefined, () => markLoaded());
+  ex.photoLevel = 0;   // 0 none, 1 tiny preview, 2 gallery size, 3 full size
 
   layoutExhibit(ex);
   return ex;
 });
 
 function layoutExhibit(ex, longEdge = ex.tier ? STACK_LONG : GALLERY_LONG, finishId = 'black') {
+  invalidate();
   if (ex.built) ex.holder.remove(ex.built.art);
   ex.built = buildArtwork(ex, longEdge, finishId);
   ex.holder.add(ex.built.art);
@@ -710,10 +730,75 @@ function relayout(ex) {
   }
 }
 
+/* ---------- Photos: a tiny blurred preview at once, then each print's photo, nearest first ---------- */
+// photos/t/: 64 px previews (2 KB each), all loaded straight away so no frame is ever empty.
+// photos/m/: 1024 px gallery versions for phones. Full size (photos/) on computers, and on phones
+// only for the print that is opened. Decoding happens off the main thread (img.decode()).
+const PHOTO = {
+  preview: (p) => p.src.replace('photos/', 'photos/t/'),
+  gallery: (p) => (COARSE || isNarrow() ? p.src.replace('photos/', 'photos/m/') : p.src),
+  full: (p) => p.src,
+};
+async function loadImage(url) {
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = url;
+  await img.decode();
+  return img;
+}
+function applyPhoto(ex, img, level) {
+  if (level <= ex.photoLevel) return;
+  const t = new THREE.Texture(img);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = level === 1 ? 1 : renderer.capabilities.getMaxAnisotropy();
+  t.needsUpdate = true;
+  const old = ex.photoMat.emissiveMap;
+  const aspect = img.naturalWidth / img.naturalHeight;
+  // The tiny preview's rounding is ~1%: keep the shape from the larger file once there is one.
+  const reshape = ex.photoLevel === 0 || Math.abs(aspect - ex.aspect) > 0.002;
+  if (ex.photoLevel === 0 || level >= 2) ex.aspect = aspect;
+  ex.photoLevel = level;
+  const photoMat = ex.photoMat;
+  photoMat.emissiveMap = t;
+  photoMat.emissiveIntensity = 1;
+  photoMat.color.set('#000000');      // no diffuse: the lamp can't warm or brighten the image
+  photoMat.toneMapped = false;        // no tone curve: pixel values stay the file's
+  photoMat.needsUpdate = true;
+  if (old) old.dispose();
+  if (reshape) relayout(ex);
+  invalidate();
+}
+// Gallery-size photos, two (phones) or four at a time, always the nearest to where the visitor is.
+const photoQueue = { running: 0, max: COARSE ? 2 : 4 };
+function loadNextPhotos() {
+  while (photoQueue.running < photoQueue.max) {
+    const here = state.focused !== null ? exhibits[state.focused].slot : Math.max(0, state.scrollS);
+    // Prints ahead (to the left) count a little nearer than those behind.
+    const dist = (ex) => Math.abs(ex.slot - here) - (ex.slot > here ? 0.3 : 0) + (ex.tier === 'bottom' ? 0.01 : 0);
+    const ex = exhibits.filter((e) => !e.galleryRequested).sort((a, b) => dist(a) - dist(b))[0];
+    if (!ex) return;
+    ex.galleryRequested = true;
+    photoQueue.running += 1;
+    const url = PHOTO.gallery(ex.print);
+    loadImage(url)
+      .then((img) => { applyPhoto(ex, img, url === PHOTO.full(ex.print) ? 3 : 2); markLoaded(); })
+      .catch(() => markLoaded())
+      .finally(() => { photoQueue.running -= 1; loadNextPhotos(); });
+  }
+}
+// Full size for the print that is opened (phones; on computers the gallery photo is already full).
+function loadFullPhoto(ex) {
+  if (ex.photoLevel >= 3 || ex.fullRequested) return;
+  ex.fullRequested = true;
+  loadImage(PHOTO.full(ex.print)).then((img) => applyPhoto(ex, img, 3)).catch(() => { ex.fullRequested = false; });
+}
+
+// The gallery shows once the scene is built, the previews are in and the nearest photos have
+// arrived (or after a short wait), so the loading screen never stays up for the whole set.
 let loadedCount = 0;
 function markLoaded() {
   loadedCount += 1;
-  if (loadedCount >= Math.min(3, PRINTS.length)) document.body.classList.add('is-loaded');
+  if (loadedCount >= Math.min(2, PRINTS.length)) document.body.classList.add('is-loaded');
 }
 setTimeout(() => document.body.classList.add('is-loaded'), 5000);
 
@@ -935,12 +1020,16 @@ function updateLamps(dt) {
     L.pool.visible = on; L.pool.material.opacity = POOL_OPACITY * k;
   }
   if (lit) {
+    if (!spot.position.equals(lit.pos) || !spot.target.position.equals(lit.aim)) renderer.shadowMap.needsUpdate = true;
     spot.position.copy(lit.pos);
     spot.target.position.copy(lit.aim);
     spot.intensity = LAMP_POWER * lampLevel * THREE.MathUtils.smoothstep(lit.level, 0, 1);
   } else {
     spot.intensity = 0;
   }
+  // Still fading (a frame to draw) or settled.
+  const settled = lamps.every((L) => L.level === 0 || L.level === 1) && Math.abs(lampLevel - (state.focused === null ? 1 : FOCUS_DIM)) < 1e-4;
+  return !settled;
 }
 
 // Exhibition title on the wall right of the first print, in white vinyl lettering, set like the
@@ -975,9 +1064,14 @@ const WALL_TITLE = { theta: angleOf(0) - 0.185, w: 2.0, h: 1.3, y: 2.12 };
     const wPrints = g.measureText('PRINTS').width;
     g.strokeText('PRINTS', Math.min(g.measureText('Eviatar').width * 0.55, W - wPrints - g.lineWidth), top + 2 * lead);
     t.needsUpdate = true;
+    invalidate();
   };
-  // Draw once the brand face is ready (or with the fallback after 3 s), never in the wrong font first.
-  Promise.race([document.fonts.load(`400 100px "Trattatello"`), new Promise((r) => setTimeout(r, 3000))]).then(draw, draw);
+  // Draw once the brand face is ready (or with the fallback after 3 s), never in the wrong font first;
+  // if the face arrives later than that (a slow connection), redraw in it.
+  const face = document.fonts.load(`400 100px "Trattatello"`);
+  let drawn = false;
+  Promise.race([face, new Promise((r) => setTimeout(r, 3000))]).then(() => { drawn = true; draw(); }, draw);
+  face.then(() => { if (drawn) draw(); }, () => {});
   // Vinyl sticker: the letters take the exact relief and grime of the concrete under them. The wall's
   // own bump and colour maps are re-mapped onto this patch so every pinhole, seam and cold-joint ridge
   // lines up with the wall around the letters.
@@ -1559,6 +1653,7 @@ function setView(home, ex) {
       activeScene = scene;
     }
     snapCamera();
+    invalidate();
     renderer.compile(activeScene, camera);  // any shader variants compile while the veil is up
     veil.classList.remove('is-on');
   };
@@ -1663,7 +1758,7 @@ function layoutGrid() {
 function gridGoal() {
   const top = isNarrow() ? 64 : 80;             // px taken by the top bar and the view switch
   const bottom = 28;
-  const hFrac = (innerHeight - top - bottom) / innerHeight;
+  const hFrac = (view.h - top - bottom) / view.h;
   const wFill = isNarrow() ? 0.94 : 0.86;
   const need = (t) => Math.max(gridBox.h / (2 * t * hFrac * 0.92), gridBox.w / (2 * t * camera.aspect * wFill));
   const maxDist = R_OUT - R_IN - 0.7;
@@ -1672,7 +1767,7 @@ function gridGoal() {
   if (dist > maxDist) { t *= dist / maxDist; dist = maxDist; }
   const fov = THREE.MathUtils.radToDeg(2 * Math.atan(t));
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
-  const shift = (((top - bottom) / 2) / innerHeight) * 2 * t * dist;   // centre in the free band
+  const shift = (((top - bottom) / 2) / view.h) * 2 * t * dist;   // centre in the free band
   goalLook.copy(polar(GRID_THETA, R_OUT, GRID_Y + shift));
   goalPos.copy(polar(GRID_THETA, R_OUT - dist, GRID_Y + shift));
 }
@@ -1728,7 +1823,10 @@ const UP = new THREE.Vector3(0, 1, 0);
 // Walking pose at scroll position s: behind and to the side of the print in front, looking ahead.
 function walkPose(s, pos, look) {
   const theta = s * STEP;
-  pos.copy(polar(theta - LEAD, isNarrow() ? CAM_R + 1.2 : CAM_R, EYE_Y));
+  // Tall phone screens: a little further from the wall and less far behind the print, so the print
+  // is seen nearer square-on (a narrow view at a steep angle skews its shape).
+  if (tallPhone()) pos.copy(polar(theta - 0.48, CAM_R + 0.9, EYE_Y));
+  else pos.copy(polar(theta - LEAD, isNarrow() ? CAM_R + 1.2 : CAM_R, EYE_Y));
   look.copy(polar(theta, R_OUT, HANG_Y - 0.1));
 }
 const yawOf = (from, to) => Math.atan2(to.x - from.x, to.z - from.z);
@@ -1762,11 +1860,11 @@ function walkGoal(s) {
 function viewport() {
   if (isNarrow()) {
     // Between the top bar and the preview switcher that sits on top of the sheet.
-    const top = 64; const bottom = innerHeight * (1 - SHEET) - 58;
-    return { wFrac: 1, hFrac: (bottom - top) / innerHeight, px: 0, py: innerHeight / 2 - (top + bottom) / 2 };
+    const top = 64; const bottom = innerHeight * (1 - SHEET) - 58;   // the sheet is placed in the visible screen
+    return { wFrac: 1, hFrac: (bottom - top) / view.h, px: 0, py: view.h / 2 - (top + bottom) / 2 };
   }
-  const panelW = Math.min(460, innerWidth);
-  return { wFrac: 1 - panelW / innerWidth, hFrac: 1, px: panelW / 2, py: 0 };
+  const panelW = Math.min(460, view.w);
+  return { wFrac: 1 - panelW / view.w, hFrac: 1, px: panelW / 2, py: 0 };
 }
 
 // Off-centre lens: shifts the image so what the camera looks at sits in the middle of the free area.
@@ -1780,7 +1878,7 @@ function updateLens(dt) {
     if (camera.view?.enabled) camera.clearViewOffset();
     return;
   }
-  camera.setViewOffset(innerWidth, innerHeight, lens.x, lens.y, innerWidth, innerHeight);
+  camera.setViewOffset(view.w, view.h, lens.x, lens.y, view.w, view.h);
 }
 
 function exhibitFrame(i) {
@@ -1828,7 +1926,7 @@ function zoomGoal(ex, n, right, t, fullDist, vp) {
   const photo = ex.built.photo;
   const w = photo.scale.x; const h = photo.scale.y;
   const texW = ex.photoMat.emissiveMap?.image?.width || 2000;
-  const dz = THREE.MathUtils.clamp((w * innerHeight) / (2 * t * texW), 0.09, fullDist / 2.5);
+  const dz = THREE.MathUtils.clamp((w * view.h) / (2 * t * texW), 0.09, fullDist / 2.5);
   const hw = dz * t * camera.aspect * vp.wFrac; const hh = dz * t * vp.hFrac;
   const along = (u, size, half) => (half >= size / 2 ? 0 : THREE.MathUtils.clamp((u - 0.5) * size, -size / 2 + half, size / 2 - half));
   const at = photo.getWorldPosition(new THREE.Vector3())
@@ -1873,27 +1971,37 @@ function computeGoal() {
   else fullGoal(state.focused);
 }
 
+// Scroll distance per print, from the 3D view's height (which ignores the address bar), so the walk
+// never jumps when the bar slides in or out mid-scroll.
+const pxPerPrint = () => SCROLL_PER_PRINT * view.h;
+let sized = false;
 function resize() {
-  const w = innerWidth; const h = innerHeight;
+  const w = canvas.clientWidth || innerWidth; const h = canvas.clientHeight || innerHeight;
+  if (sized && w === view.w && h === view.h) return;
+  sized = true;
+  view.w = w; view.h = h;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.fov = baseFov();
   camera.updateProjectionMatrix();
-  $('.scroll-track').style.height = `${(S_MAX - S_MIN) * SCROLL_PER_PRINT * h + h}px`;
+  $('.scroll-track').style.height = `${(S_MAX - S_MIN) * pxPerPrint() + h}px`;
+  // Rotation: stay at the same place in the walk.
+  if (state.focused === null && state.mode === 'gallery' && document.documentElement.scrollHeight > h) {
+    scrollTo({ top: (state.scrollS - S_MIN) * pxPerPrint(), behavior: 'instant' });
+  }
+  invalidate();
 }
 addEventListener('resize', resize);
+new ResizeObserver(() => resize()).observe(canvas);
 resize();
 
 function readScroll() {
-  const max = document.documentElement.scrollHeight - innerHeight;
-  const t = max > 0 ? scrollY / max : 0;
-  state.scrollS = S_MIN + t * (S_MAX - S_MIN);
+  state.scrollS = THREE.MathUtils.clamp(S_MIN + scrollY / pxPerPrint(), S_MIN, S_MAX);
 }
 addEventListener('scroll', () => { if (state.focused === null && state.mode === 'gallery') readScroll(); }, { passive: true });
 
 function scrollToPrint(i, smooth = !reduceMotion) {
-  const max = document.documentElement.scrollHeight - innerHeight;
-  scrollTo({ top: ((i - S_MIN) / (S_MAX - S_MIN)) * max, behavior: smooth ? 'smooth' : 'instant' });
+  scrollTo({ top: (i - S_MIN) * pxPerPrint(), behavior: smooth ? 'smooth' : 'instant' });
 }
 
 addEventListener('pointermove', (e) => {
@@ -1906,6 +2014,41 @@ function snapCamera() {
   camPos.copy(goalPos); camLook.copy(goalLook);
 }
 snapCamera();
+
+// Drawing on demand. Each frame the camera and animations are updated (cheap), but the scene is only
+// drawn when the picture would change: the camera moved, a lamp or print is animating, something was
+// clicked or changed, or a photo arrived. Standing still costs nothing (cool phone, steady battery).
+const lastView = new THREE.Matrix4(); const lastProj = new THREE.Matrix4();
+let activeUntil = performance.now() + 3000;
+let wantsRender = true;
+invalidate = () => { wantsRender = true; renderer.shadowMap.needsUpdate = true; };
+function sameMatrix(a, b) {
+  for (let k = 0; k < 16; k++) if (Math.abs(a.elements[k] - b.elements[k]) > 1e-6) return false;
+  return true;
+}
+// Discrete actions (taps, clicks, keys, form changes) keep drawing, and the lamp's shadow updating,
+// for a moment, so anything they set off is drawn.
+for (const type of ['pointerdown', 'pointerup', 'click', 'keydown', 'change', 'input', 'touchend']) {
+  addEventListener(type, () => { activeUntil = performance.now() + 1200; renderer.shadowMap.needsUpdate = true; }, { capture: true, passive: true });
+}
+
+// Phones: if drawing can't keep up while moving (under ~33 frames a second), draw fewer pixels.
+const perf = { frames: 0, time: 0, lastDrawn: false };
+function adaptResolution(dt, drew) {
+  if (!COARSE || pixelRatio <= 1) return;
+  if (drew && perf.lastDrawn) {
+    perf.frames += 1; perf.time += dt;
+    if (perf.frames >= 45) {
+      if (perf.time / perf.frames > 1 / 33) {
+        pixelRatio = Math.max(1, pixelRatio - 0.25);
+        renderer.setPixelRatio(pixelRatio);
+        renderer.setSize(view.w, view.h, false);
+      }
+      perf.frames = 0; perf.time = 0;
+    }
+  }
+  perf.lastDrawn = drew;
+}
 
 const clock = new THREE.Clock();
 function frame() {
@@ -1926,9 +2069,10 @@ function frame() {
   camera.lookAt(look);
 
   // One lamp at a time: the print in front (or the open print); all off at the landing.
-  updateLamps(dt);
+  let animating = updateLamps(dt);
 
   for (const ex of exhibits) {
+    if (Math.abs(ex.liftGoal - ex.lift) > 1e-4 || Math.abs(ex.hoverGoal - ex.hover) > 1e-4) animating = true;
     // Paper tooth only on the open print in Detail: elsewhere the lamp must not touch the image, and
     // fine bump noise shimmers when minified far down the room.
     const tooth = ex.index === state.focused && state.preview === 'detail';
@@ -1940,7 +2084,17 @@ function frame() {
     ex.holder.scale.setScalar(1 + GRID_HOVER_SCALE * ex.hover);
   }
   updateCaption();
-  renderer.render(activeScene, camera);
+  camera.updateMatrixWorld();
+  const moved = !sameMatrix(camera.matrixWorld, lastView) || !sameMatrix(camera.projectionMatrix, lastProj);
+  if (animating) renderer.shadowMap.needsUpdate = true;
+  const draw = wantsRender || moved || animating || performance.now() < activeUntil;
+  if (draw) {
+    renderer.render(activeScene, camera);
+    lastView.copy(camera.matrixWorld); lastProj.copy(camera.projectionMatrix);
+    wantsRender = false;
+  }
+  adaptResolution(dt, draw);
+  if (state.mode === 'gallery' && state.focused === null && moved) loadNextPhotos();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -2060,6 +2214,7 @@ function openPrint(i) {
   $('.panel__title', panel).textContent = p.title;
   const img = $('.panel__img', panel);
   img.src = p.src; img.alt = describe(p);   // for screen readers only: the image is visually hidden
+  loadFullPhoto(exhibits[i]);
   added.textContent = '';
   renderOptions(p);
   if (!panel.open) panel.showModal();
@@ -2504,6 +2659,8 @@ if (deepIndex >= 0) {
 } else {
   readScroll();
 }
+for (const ex of exhibits) loadImage(PHOTO.preview(ex.print)).then((img) => applyPhoto(ex, img, 1)).catch(() => {});
+loadNextPhotos();
 
 /* ------------------------------------------------------------------ */
 /* Dev check: ?check exposes occlusionReport()                         */
