@@ -30,49 +30,49 @@ export const DISCOUNTS = {
 // hangs above `tier: 'bottom'` in the same column. Titles are the source filenames.
 // Places and years are empty until the real ones are added; empty ones are simply not shown.
 export const PRINTS = [
-  { id: '01',        slot: 0,  title: 'Abbey',             place: '', year: '', src: 'photos/abbey-eviatar-berkovich.jpg',
+  { id: '01', shotIn: 'בברלין', shotYear: 2024,        slot: 0,  title: 'Abbey',             place: '', year: '', src: 'photos/abbey-eviatar-berkovich.jpg',
     slug: 'abbey',
     alt: 'צללית של אדם הולך בשביל בין קירות בטון גבוהים, עטוף ערפל מים שמואר באור שמש נגדי.' },
-  { id: '02',        slot: 1,  title: 'The Tree Of Life',  place: '', year: '', src: 'photos/the-tree-of-life-eviatar-berkovich.jpg',
+  { id: '02', shotIn: 'ביפן', shotYear: 2026,        slot: 1,  title: 'The Tree Of Life',  place: '', year: '', src: 'photos/the-tree-of-life-eviatar-berkovich.jpg',
     slug: 'the-tree-of-life',
     alt: 'מזרקה ספירלית מבטון שממנה מתפתל ערוץ מים צר על פני מדשאה ירוקה, אל עבר עץ בודד ועגול על רקע יער.' },
-  { id: '03',        slot: 2,  title: 'Stages Of Sleep',   place: '', year: '', src: 'photos/stages-of-sleep-eviatar-berkovich.jpg',
+  { id: '03', shotIn: 'ביפן', shotYear: 2026,        slot: 2,  title: 'Stages Of Sleep',   place: '', year: '', src: 'photos/stages-of-sleep-eviatar-berkovich.jpg',
     slug: 'stages-of-sleep',
     alt: 'אב מחבק מאחור ילדה ישנה בתוך מעילו, כשהם יושבים על מיטת שדה בדשא של פסטיבל, ואוהלים לבנים ברקע.' },
-  { id: '04',        slot: 3,  title: 'The Wall',          place: '', year: '', src: 'photos/the-wall-eviatar-berkovich.jpg',
+  { id: '04', shotIn: 'בתאילנד', shotYear: 2026,        slot: 3,  title: 'The Wall',          place: '', year: '', src: 'photos/the-wall-eviatar-berkovich.jpg',
     slug: 'the-wall',
     alt: 'ילד במדי בית ספר עומד על שרפרף פלסטיק ירוק מול חומת לבנים עתיקה, ושרפרף ורוד מרחף לצדו באוויר.' },
-  { id: '05-up',     slot: 4,  tier: 'up',     title: 'Gate5',       place: '', year: '', src: 'photos/gate5-eviatar-berkovich.jpg',
+  { id: '05-up', shotIn: 'בתל אביב', shotYear: 2026,     slot: 4,  tier: 'up',     title: 'Gate5',       place: '', year: '', src: 'photos/gate5-eviatar-berkovich.jpg',
     slug: 'gate5',
     alt: 'יציע אוהדים צפוף בחולצות אדומות ולבנות, מניפים דגלים ופיסות נייר במשחק כדורגל.' },
-  { id: '05-bottom', slot: 4,  tier: 'bottom', title: 'Red Or Dead', place: '', year: '', src: 'photos/red-or-dead-eviatar-berkovich.jpg',
+  { id: '05-bottom', shotIn: 'בתל אביב', shotYear: 2026, slot: 4,  tier: 'bottom', title: 'Red Or Dead', place: '', year: '', src: 'photos/red-or-dead-eviatar-berkovich.jpg',
     slug: 'red-or-dead',
     alt: 'אוהדים בחולצות אדומות עומדים ביציע אצטדיון באור שמש של אחר הצהריים, חלקם צועקים ומריעים.' },
-  { id: '06-up',     slot: 5,  tier: 'up',     title: 'Youth',       place: '', year: '', src: 'photos/youth-eviatar-berkovich.jpg',
+  { id: '06-up', shotIn: 'ביפן', shotYear: 2026,     slot: 5,  tier: 'up',     title: 'Youth',       place: '', year: '', src: 'photos/youth-eviatar-berkovich.jpg',
     slug: 'youth',
     alt: 'מבט מלמעלה על צעירים חשופי חזה המטפסים על סלע מכוסה צמחייה מעל נהר בצבע טורקיז.' },
-  { id: '06-bottom', slot: 5,  tier: 'bottom', title: 'Hypnic Jerk', place: '', year: '', src: 'photos/hypnic-jerk-eviatar-berkovich.jpg',
+  { id: '06-bottom', shotIn: 'ביפן', shotYear: 2026, slot: 5,  tier: 'bottom', title: 'Hypnic Jerk', place: '', year: '', src: 'photos/hypnic-jerk-eviatar-berkovich.jpg',
     slug: 'hypnic-jerk',
     alt: 'נער קופץ מסלע גבוה אל בריכה טורקיזית בלב יער, וחבריו צופים בו מהמים ומראש הסלע.' },
-  { id: '07',        slot: 6,  title: 'Ishizuchi',         place: '', year: '', src: 'photos/ishizuchi-eviatar-berkovich.jpg',
+  { id: '07', shotIn: 'ביפן', shotYear: 2026,        slot: 6,  title: 'Ishizuchi',         place: '', year: '', src: 'photos/ishizuchi-eviatar-berkovich.jpg',
     slug: 'ishizuchi',
     alt: 'יער עצי מחט גבוהים עטוף ערפל, ואור רך מסתנן בין הענפים.' },
-  { id: '08',        slot: 7,  title: 'Bental',            place: '', year: '', src: 'photos/bental-eviatar-berkovich.jpg',
+  { id: '08', shotIn: 'ביפן', shotYear: 2026,        slot: 7,  title: 'Bental',            place: '', year: '', src: 'photos/bental-eviatar-berkovich.jpg',
     slug: 'bental',
     alt: 'פרה חומה שותה ממים מהבילים, ומאחוריה אנשים טובלים במעיין חם תחת שמיים מעוננים.' },
-  { id: '09',        slot: 8,  title: 'Fart',              place: '', year: '', src: 'photos/fart-eviatar-berkovich.jpg',
+  { id: '09', shotIn: 'ביפן', shotYear: 2026,        slot: 8,  title: 'Fart',              place: '', year: '', src: 'photos/fart-eviatar-berkovich.jpg',
     slug: 'fart',
     alt: 'חקלאי בכובע מצחייה ובמגפיים מתכופף בשדה אורז קצור, לצד ערימת קש שמעלה עשן.' },
-  { id: '10',        slot: 9,  title: 'No Cap',            place: '', year: '', src: 'photos/no-cap-eviatar-berkovich.jpg',
+  { id: '10', shotIn: 'ביפן', shotYear: 2026,        slot: 9,  title: 'No Cap',            place: '', year: '', src: 'photos/no-cap-eviatar-berkovich.jpg',
     slug: 'no-cap',
     alt: 'נגר בכובע קש כורע על קורת עץ ועובד על גג של בית יפני מסורתי, בין גגות רעפים.' },
-  { id: '11',        slot: 10, title: 'The Sea Between Us', place: '', year: '', src: 'photos/the-sea-between-us-eviatar-berkovich.jpg',
+  { id: '11', shotIn: 'ביפן', shotYear: 2026,        slot: 10, title: 'The Sea Between Us', place: '', year: '', src: 'photos/the-sea-between-us-eviatar-berkovich.jpg',
     slug: 'the-sea-between-us',
     alt: 'שתי נשים צעירות צמודות מצח אל מצח ומחייכות, ושערן מתבדר ברוח באור רך.' },
-  { id: '12',        slot: 11, title: 'Blonde',            place: '', year: '', src: 'photos/blonde-eviatar-berkovich.jpg',
+  { id: '12', shotIn: 'ביפן', shotYear: 2026,        slot: 11, title: 'Blonde',            place: '', year: '', src: 'photos/blonde-eviatar-berkovich.jpg',
     slug: 'blonde',
     alt: 'צעירה בשיער בלונדיני ובכומתה כחולה מביטה לאחור אל המצלמה, כשהיא יושבת לצד צעיר על רציף מול המים.' },
-  { id: '13',        slot: 12, title: 'Unknown is coming',  place: '', year: '', src: 'photos/unknown-is-coming-eviatar-berkovich.jpg',
+  { id: '13', shotIn: 'ביפן', shotYear: 2026,        slot: 12, title: 'Unknown is coming',  place: '', year: '', src: 'photos/unknown-is-coming-eviatar-berkovich.jpg',
     slug: 'unknown-is-coming',
     alt: 'ריבוע אחרון של אורז זהוב שטרם נקצר באמצע שדה קצור, מול בתים כפריים, הרים ושמיים מעוננים.' },
 ];
@@ -83,6 +83,14 @@ export const SLOTS = [...new Set(PRINTS.map((p) => p.slot))].sort((a, b) => a - 
     .sort((a, b) => (a.p.tier === 'bottom') - (b.p.tier === 'bottom')).map(({ i }) => i));
 
 // "Place, year", skipping whichever is missing.
+// Description for screen readers and search engines only (image alt text, page description,
+// product data), never shown on screen: what the photo shows, then where and when it was taken.
+// `shotIn` / `shotYear` are used only here; `place` / `year` are the ones shown in the panel.
+export const describe = (p) => `${p.alt} צולם ${p.shotIn}, ${p.shotYear}.`;
+
+// The edition, worded the same everywhere (print pages, product data, terms).
+export const EDITION_TEXT = 'מהדורה מוגבלת של 10 עותקים ממוספרים';
+
 export const placeYear = (p) => [p.place, p.year].filter(Boolean).join(', ');
 
 // Finishes are mutually exclusive: a print is either paper only, or framed in one of three

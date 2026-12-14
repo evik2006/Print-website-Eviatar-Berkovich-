@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   SHOP, PRINTS, SLOTS, SIZES, FINISHES, BIO, DISCOUNTS, placeYear, priceOf, framePrice, formatILS,
-  sizeOf, finishOf, isFramed, isValidChoice, ltr,
+  sizeOf, finishOf, isFramed, isValidChoice, ltr, describe,
 } from './prints.js';
 import { bioHTML, walkHTML, SECTIONS, infoMoreHTML, cartMoreHTML, printUrl, printMeta, HOME_META } from './content.js';
 
@@ -2059,7 +2059,7 @@ function openPrint(i) {
   $('.panel__kicker', panel).textContent = placeYear(p);
   $('.panel__title', panel).textContent = p.title;
   const img = $('.panel__img', panel);
-  img.src = p.src; img.alt = p.alt;
+  img.src = p.src; img.alt = describe(p);   // for screen readers only: the image is visually hidden
   added.textContent = '';
   renderOptions(p);
   if (!panel.open) panel.showModal();

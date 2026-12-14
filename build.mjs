@@ -8,7 +8,7 @@
 // - only the files the site uses are copied (no reference images, videos or sources).
 import { readFile, writeFile, mkdir, rm, cp } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { SHOP, PRINTS } from './prints.js';
+import { SHOP, PRINTS, describe } from './prints.js';
 import {
   bioHTML, walkHTML, SECTIONS, infoMoreHTML, cartMoreHTML, printUrl, printMeta, HOME_META,
   productJSONLD, siteJSONLD,
@@ -57,7 +57,7 @@ function page({ path, title, description, image, imageAlt, jsonld, print }) {
     html = fill(html, '<h2 class="panel__title" id="p-title" lang="en"></h2>',
       `<h2 class="panel__title" id="p-title" lang="en">${esc(print.title)}</h2>`);
     html = fill(html, '<img class="panel__img visually-hidden" alt="">',
-      `<img class="panel__img visually-hidden" src="/${print.src}" alt="${esc(print.alt)}">`);
+      `<img class="panel__img visually-hidden" src="/${print.src}" alt="${esc(describe(print))}">`);
   }
   return html;
 }
@@ -74,7 +74,7 @@ await writeFile(`${OUT}/index.html`, page({
 for (const p of PRINTS) {
   await writeFile(`${OUT}${printUrl(p)}.html`, page({
     path: printUrl(p), ...printMeta(p),
-    image: `${SHOP.siteUrl}/${p.src}`, imageAlt: p.alt,
+    image: `${SHOP.siteUrl}/${p.src}`, imageAlt: describe(p),
     jsonld: productJSONLD(p), print: p,
   }));
 }
