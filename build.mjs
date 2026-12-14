@@ -1,0 +1,115 @@
+// Build: `node build.mjs` writes the public site to ./dist (Vercel runs this on every deploy).
+//
+// - dist/index.html: the gallery, with its copy (bio, print links, shipping, returns…) already in
+//   the HTML rather than only added by JavaScript.
+// - dist/<slug>.html: one page per print (/stages-of-sleep), with its own title, description,
+//   image, link preview and schema.org Product data. It is the same gallery, opened on that print.
+// - dist/sitemap.xml, dist/robots.txt
+// - only the files the site uses are copied (no reference images, videos or sources).
+import { readFile, writeFile, mkdir, rm, cp } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { SHOP, PRINTS } from './prints.js';
+import {
+  bioHTML, walkHTML, SECTIONS, infoMoreHTML, cartMoreHTML, printUrl, printMeta, HOME_META,
+  productJSONLD, siteJSONLD,
+} from './content.js';
+
+const OUT = 'dist';
+const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const json = (o) => JSON.stringify(o).replace(/</g, '\\u003c');
+
+// Replace exactly one occurrence, or stop the build (so a changed template is noticed).
+function fill(html, find, replace) {
+  const n = html.split(find).length - 1;
+  if (n !== 1) throw new Error(`build: expected one "${find}" in index.html, found ${n}`);
+  return html.replace(find, () => replace);
+}
+
+const template = await readFile('index.html', 'utf8');
+
+function page({ path, title, description, image, imageAlt, jsonld, print }) {
+  const url = SHOP.siteUrl + path;
+  let html = template;
+  html = html.replace(/<title>[^<]*<\/title>/, `<title>${esc(title)}</title>`);
+  html = html.replace(/<meta name="description" content="[^"]*">/, `<meta name="description" content="${esc(description)}">`);
+  html = fill(html, '</head>', `  <link rel="canonical" href="${url}">
+  <meta property="og:type" content="${print ? 'product' : 'website'}">
+  <meta property="og:site_name" content="Eviatar Berkovich Prints">
+  <meta property="og:locale" content="he_IL">
+  <meta property="og:url" content="${url}">
+  <meta property="og:title" content="${esc(title)}">
+  <meta property="og:description" content="${esc(description)}">
+  <meta property="og:image" content="${image}">
+  <meta property="og:image:alt" content="${esc(imageAlt)}">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">${json(jsonld)}</script>
+</head>`);
+  html = fill(html, '<ol class="sr-walk" id="walk" tabindex="-1" aria-label="ההדפסים בתערוכה"></ol>',
+    `<ol class="sr-walk" id="walk" tabindex="-1" aria-label="ההדפסים בתערוכה">${walkHTML()}</ol>`);
+  html = fill(html, '<div class="info-body"></div>', `<div class="info-body">${bioHTML()}</div>`);
+  html = fill(html, '<div class="about-sections"></div>', `<div class="about-sections">${SECTIONS}</div>`);
+  // Two drawers have a "more" block: the cart's comes first in the page, then the about drawer's.
+  html = html.replace('<div class="drawer__more"></div>', () => `<div class="drawer__more">${cartMoreHTML()}</div>`);
+  html = html.replace('<div class="drawer__more"></div>', () => `<div class="drawer__more">${infoMoreHTML()}</div>`);
+  if (print) {
+    html = fill(html, '<h1 class="visually-hidden">הדפסים מאת אביתר ברקוביץ׳</h1>',
+      `<h1 class="visually-hidden"><span lang="en">${esc(print.title)}</span> — הדפס צילום במהדורה מוגבלת מאת אביתר ברקוביץ׳</h1>`);
+    html = fill(html, '<h2 class="panel__title" id="p-title" lang="en"></h2>',
+      `<h2 class="panel__title" id="p-title" lang="en">${esc(print.title)}</h2>`);
+    html = fill(html, '<img class="panel__img visually-hidden" alt="">',
+      `<img class="panel__img visually-hidden" src="/${print.src}" alt="${esc(print.alt)}">`);
+  }
+  return html;
+}
+
+await rm(OUT, { recursive: true, force: true });
+await mkdir(OUT, { recursive: true });
+
+// Pages
+await writeFile(`${OUT}/index.html`, page({
+  path: '/', ...HOME_META,
+  image: `${SHOP.siteUrl}/assets/og.jpg`, imageAlt: 'התערוכה הווירטואלית של אביתר ברקוביץ: מסדרון גלריה מעוגל עם הדפסי צילום על הקיר',
+  jsonld: siteJSONLD(),
+}));
+for (const p of PRINTS) {
+  await writeFile(`${OUT}${printUrl(p)}.html`, page({
+    path: printUrl(p), ...printMeta(p),
+    image: `${SHOP.siteUrl}/${p.src}`, imageAlt: p.alt,
+    jsonld: productJSONLD(p), print: p,
+  }));
+}
+
+// Files the site uses
+const files = [
+  'main.js', 'prints.js', 'content.js', 'styles.css', 'terms.html', 'accessibility.html', '404.html',
+  'assets/logo-mark.png', 'assets/loupe.svg', 'assets/loupe-out.svg', 'assets/og.jpg',
+  'fonts/FbHatzofe-Regular.otf', 'fonts/FbHatzofe-Bold.otf', 'fonts/Bootzy TM Regular.otf', 'fonts/Trattatello.ttf',
+  ...PRINTS.map((p) => p.src),
+];
+for (const f of files) {
+  if (!existsSync(f)) throw new Error(`build: missing ${f}`);
+  await cp(f, `${OUT}/${f}`, { recursive: true });
+}
+
+// Search engines
+const today = new Date().toISOString().slice(0, 10);
+const urls = ['/', ...PRINTS.map(printUrl), '/terms', '/accessibility'];
+await writeFile(`${OUT}/sitemap.xml`, `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+${urls.map((u) => {
+    const p = PRINTS.find((x) => printUrl(x) === u);
+    return `  <url>
+    <loc>${SHOP.siteUrl}${u === '/' ? '/' : u}</loc>
+    <lastmod>${today}</lastmod>${p ? `
+    <image:image><image:loc>${SHOP.siteUrl}/${encodeURI(p.src)}</image:loc></image:image>` : ''}
+  </url>`;
+  }).join('\n')}
+</urlset>
+`);
+await writeFile(`${OUT}/robots.txt`, `User-agent: *
+Allow: /
+
+Sitemap: ${SHOP.siteUrl}/sitemap.xml
+`);
+
+console.log(`build: ${PRINTS.length + 1} pages and ${files.length} files in ./${OUT}`);

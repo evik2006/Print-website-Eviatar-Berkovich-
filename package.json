@@ -1,0 +1,11 @@
+{
+  "name": "eviatar-berkovich-prints",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node serve.mjs",
+    "preview": "node build.mjs && node serve.mjs dist"
+  },
+  "engines": { "node": ">=18" }
+}

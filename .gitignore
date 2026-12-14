@@ -1,0 +1,26 @@
+# Only the site's own files go in the repository: everything else in this folder
+# (reference images, recordings, logo sources, original scans) stays local.
+/*
+!/.gitignore
+!/README.md
+!/vercel.json
+!/package.json
+!/build.mjs
+!/serve.mjs
+!/index.html
+!/terms.html
+!/accessibility.html
+!/404.html
+!/main.js
+!/prints.js
+!/content.js
+!/styles.css
+!/photos/
+!/fonts/
+!/assets/
+/fonts/Bootzy TM Regular.ttf
+/assets/env/
+/assets/tex/
+/assets/fonts/
+/assets/logo.png
+.DS_Store

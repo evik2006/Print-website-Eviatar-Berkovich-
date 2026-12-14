@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>הדפסי צילום במהדורה מוגבלת | אביתר ברקוביץ</title>
+  <meta name="description" content="">
+  <link rel="icon" href="/assets/logo-mark.png?v=2">
+  <link rel="preload" href="/fonts/FbHatzofe-Regular.otf" as="font" type="font/otf" crossorigin>
+  <link rel="preload" href="/fonts/Trattatello.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/fonts/Bootzy%20TM%20Regular.otf" as="font" type="font/otf" crossorigin>
+  <link rel="preload" href="/fonts/FbHatzofe-Bold.otf" as="font" type="font/otf" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#walk">דילוג להדפסים</a>
+
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="אביתר ברקוביץ׳ — הדפסים, דף הבית">
+      <img src="/assets/logo-mark.png?v=2" alt="" width="172" height="240">
+    </a>
+    <div class="mode" role="radiogroup" aria-label="מצב תצוגה">
+      <button type="button" role="radio" data-mode="gallery" aria-checked="true">גלריה</button>
+      <button type="button" role="radio" data-mode="grid" aria-checked="false" tabindex="-1">גריד</button>
+    </div>
+    <nav class="topbar__nav" aria-label="ראשי">
+      <button class="link" type="button" data-open="info">אודות</button>
+      <button class="link cart-btn" type="button" data-open="cart">
+        סל <span class="cart-count" aria-live="polite">0</span>
+      </button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- 3D exhibition. The canvas is decorative; every print is also reachable through the buttons in #walk. -->
+    <section class="gallery" aria-label="תערוכה">
+      <h1 class="visually-hidden">הדפסים מאת אביתר ברקוביץ׳</h1>
+      <canvas class="stage" aria-hidden="true"></canvas>
+      <div class="veil" aria-hidden="true"></div>
+      <div class="loader" aria-hidden="true"><span></span></div>
+
+      <div class="caption is-hidden" aria-live="polite">
+        <h2 class="caption__title" lang="en"></h2>
+        <button class="caption__cta" type="button">לצפייה בהדפס <span aria-hidden="true">←</span></button>
+      </div>
+
+      <ol class="sr-walk" id="walk" tabindex="-1" aria-label="ההדפסים בתערוכה"></ol>
+    </section>
+    <div class="scroll-track" aria-hidden="true"></div>
+  </main>
+
+  <!-- Product -->
+  <dialog class="panel" id="product" aria-labelledby="p-title">
+    <div class="views" role="radiogroup" aria-label="תצוגה">
+      <button type="button" role="radio" data-preview="full" aria-checked="true">מלא</button>
+      <button type="button" role="radio" data-preview="detail" aria-checked="false">תקריב</button>
+    </div>
+    <div class="panel__inner">
+      <div class="panel__top">
+        <a class="panel__brand" href="#" aria-label="אביתר ברקוביץ׳ — הדפסים, דף הבית"><img class="panel__logo" src="/assets/logo-mark.png?v=2" alt="" width="172" height="240"></a>
+        <button class="back" type="button" data-close><span aria-hidden="true">→</span> חזרה לגלריה</button>
+      </div>
+      <p class="panel__kicker"></p>
+      <h2 class="panel__title" id="p-title" lang="en"></h2>
+      <!-- The print as an image (it is drawn in 3D): for screen readers and image search -->
+      <img class="panel__img visually-hidden" alt="">
+      <p class="panel__desc">מודפס לפי הזמנה במהדורה מוגבלת של 10 עותקים ממוספרים בלבד, על נייר פיין ארט 320 גרם כבד ואיכותי. נייר ארכיוני שעמיד לאורך שנים ומעניק לפרינט עומק צבעים ופרטים יוצאי דופן.</p>
+
+      <form class="options" novalidate>
+        <fieldset>
+          <legend>גודל</legend>
+          <div class="chips" data-group="size"></div>
+        </fieldset>
+        <fieldset>
+          <legend>מסגרת</legend>
+          <div class="chips chips--stack" data-group="finish"></div>
+        </fieldset>
+
+        <div class="total">
+          <span class="total__label">סה״כ</span>
+          <output class="total__price" aria-live="polite"></output>
+        </div>
+        <button class="btn" type="submit">הוספה לסל</button>
+        <p class="added" role="status"></p>
+      </form>
+
+      <div class="about-sections"></div>
+    </div>
+  </dialog>
+
+  <!-- Cart -->
+  <dialog class="drawer" id="cart" aria-labelledby="cart-title">
+    <div class="drawer__head">
+      <h2 id="cart-title">סל הקניות</h2>
+      <button class="icon-btn" type="button" data-close aria-label="סגירת הסל">×</button>
+    </div>
+    <ul class="cart-items"></ul>
+    <p class="cart-empty">הסל ריק.</p>
+    <div class="drawer__foot">
+      <div class="total"><span class="total__label">סכום ביניים</span><output class="cart-subtotal"></output></div>
+      <button class="btn checkout" type="button">לתשלום</button>
+    </div>
+    <div class="drawer__more"></div>
+  </dialog>
+
+  <!-- Checkout: contact and shipping details, then on to payment -->
+  <dialog class="checkout-page" id="checkout" aria-labelledby="checkout-title">
+    <div class="drawer__head">
+      <h2 id="checkout-title">פרטי תקשורת</h2>
+      <button class="icon-btn" type="button" data-close aria-label="סגירה">×</button>
+    </div>
+    <div class="checkout-layout">
+    <div class="checkout-main">
+    <button class="back checkout-back" type="button" data-back-to-cart><span aria-hidden="true">→</span> חזרה לסל</button>
+    <form class="checkout-form" novalidate>
+      <div class="checkout-form__body">
+
+        <fieldset class="field-group">
+          <legend>שם מלא</legend>
+          <div class="fields">
+            <label class="field field--half"><span>שם פרטי</span><input name="firstName" autocomplete="given-name" required></label>
+            <label class="field field--half"><span>שם משפחה</span><input name="lastName" autocomplete="family-name" required></label>
+          </div>
+        </fieldset>
+
+        <fieldset class="field-group">
+          <legend>אימייל</legend>
+          <div class="fields">
+            <label class="field"><span class="visually-hidden">אימייל</span><input name="email" type="email" autocomplete="email" dir="ltr" required></label>
+          </div>
+        </fieldset>
+
+        <fieldset class="field-group">
+          <legend>כתובת</legend>
+          <div class="fields">
+            <label class="field field--half"><span>עיר</span><input name="city" autocomplete="shipping address-level2" required></label>
+            <label class="field field--half"><span>רחוב</span><input name="street" autocomplete="shipping address-line1" required></label>
+            <label class="field field--third"><span>מספר בית</span><input name="house" inputmode="numeric" required></label>
+            <label class="field field--third"><span>דירה</span><input name="apartment"></label>
+            <label class="field field--third"><span>מיקוד</span><input name="zip" inputmode="numeric" autocomplete="shipping postal-code" dir="ltr" required></label>
+          </div>
+        </fieldset>
+
+        <fieldset class="field-group">
+          <legend>טלפון</legend>
+          <div class="fields">
+            <label class="field"><span class="visually-hidden">טלפון</span><input name="phone" type="tel" autocomplete="tel" dir="ltr" required></label>
+          </div>
+        </fieldset>
+
+        <p class="checkout-note">משלוח חינם עד הבית, עד 30 ימי עסקים - נמסר ישירות על ידי היוצר.</p>
+
+        <fieldset class="field-group">
+          <legend>כתובת לחיוב</legend>
+          <div class="chips chips--stack">
+            <label class="chip"><input type="radio" name="billingSame" value="yes" checked><span>זהה לכתובת המשלוח</span></label>
+            <label class="chip"><input type="radio" name="billingSame" value="no"><span>כתובת חיוב אחרת</span></label>
+          </div>
+        </fieldset>
+        <div class="billing" hidden>
+        <fieldset class="field-group">
+          <legend>כתובת לחיוב</legend>
+          <div class="fields">
+            <label class="field field--half"><span>עיר</span><input name="billing_city" autocomplete="billing address-level2" required></label>
+            <label class="field field--half"><span>רחוב</span><input name="billing_street" autocomplete="billing address-line1" required></label>
+            <label class="field field--third"><span>מספר בית</span><input name="billing_house" inputmode="numeric" required></label>
+            <label class="field field--third"><span>דירה</span><input name="billing_apartment"></label>
+            <label class="field field--third"><span>מיקוד</span><input name="billing_zip" inputmode="numeric" autocomplete="billing postal-code" dir="ltr" required></label>
+          </div>
+        </fieldset>
+        </div>
+      </div>
+
+      <div class="checkout-form__foot">
+        <div class="total"><span class="total__label">סה״כ</span><output class="checkout-total"></output></div>
+        <label class="field consent">
+          <span class="consent__row"><input type="checkbox" name="terms" required><span>קראתי ואני מסכים/ה ל<a href="/terms" target="_blank" rel="noopener">תקנון האתר</a></span></span>
+        </label>
+        <button class="btn checkout-submit" type="submit">לתשלום עכשיו</button>
+        <p class="checkout-mode-note" hidden>התשלום אינו מתבצע באתר בשלב זה. לאחר שליחת ההזמנה בדוא״ל ניצור איתך קשר לאישור ההזמנה ולתיאום התשלום.</p>
+        <p class="checkout-status" role="status"></p>
+        <div class="order-sent" hidden>
+          <p>נפתח מייל עם פרטי ההזמנה <bdi class="order-no"></bdi>. יש לשלוח אותו כדי להשלים את ההזמנה.</p>
+          <p>המייל לא נפתח? <button class="order-copy" type="button">העתקת פרטי ההזמנה</button> ושלחו אותם אל <a class="order-mail" lang="en"></a></p>
+        </div>
+      </div>
+    </form>
+    </div>
+
+    <!-- Order summary: the cart, a voucher / discount code, and totals -->
+    <aside class="checkout-summary" aria-label="סיכום ההזמנה">
+      <ul class="summary-items"></ul>
+      <form class="discount" novalidate>
+        <label class="field">
+          <span>שובר מתנה או קוד הנחה</span>
+          <span class="discount__row">
+            <input name="code" autocomplete="off" dir="ltr">
+            <button class="discount__apply" type="submit">החלה</button>
+          </span>
+        </label>
+        <p class="discount__status" role="status"></p>
+      </form>
+      <dl class="summary-totals">
+        <div><dt>סכום ביניים</dt><dd class="summary-subtotal"></dd></div>
+        <div class="summary-discount" hidden><dt>הנחה <bdi class="summary-code"></bdi></dt><dd class="summary-discount__amount"></dd></div>
+        <div><dt>משלוח</dt><dd>חינם</dd></div>
+        <div class="summary-totals__total"><dt>סה״כ</dt><dd class="summary-total"></dd></div>
+      </dl>
+    </aside>
+    </div>
+  </dialog>
+
+  <!-- Info: bio / CV -->
+  <dialog class="drawer" id="info" aria-labelledby="info-title">
+    <div class="drawer__head">
+      <h2 id="info-title">אודות</h2>
+      <button class="icon-btn" type="button" data-close aria-label="סגירת אודות">×</button>
+    </div>
+    <div class="info-body"></div>
+    <div class="drawer__more"></div>
+  </dialog>
+
+  <script type="module" src="/main.js"></script>
+</body>
+</html>
