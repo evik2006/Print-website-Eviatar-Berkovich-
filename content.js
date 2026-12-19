@@ -1,6 +1,6 @@
 // Page copy that has to be in the HTML itself (for search engines and screen readers), shared by
 // the browser (main.js fills it in when running unbuilt) and build.mjs (writes it into each page).
-import { SHOP, PRINTS, SIZES, FINISHES, BIO, priceOf, describe, EDITION_TEXT } from './prints.js';
+import { SHOP, PRINTS, SIZES, FINISHES, BIO, priceOf, describe } from './prints.js';
 
 const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -71,14 +71,14 @@ export const PRICE_MAX = Math.max(...prices);
 const sizesText = SIZES.map((s) => s.label.replace(/[⁦⁩]/g, '')).join(' ו־');
 
 export const HOME_META = {
-  title: 'הדפסי צילום במהדורה מוגבלת | אביתר ברקוביץ',
-  description: `תערוכה וירטואלית וחנות של הדפסי צילום פיין ארט מאת אביתר ברקוביץ, שצולמו בפילם. כל צילום ב${EDITION_TEXT}, בגדלים ${sizesText}, עם או בלי מסגרת. משלוח חינם.`,
+  title: 'הדפסי צילום | אביתר ברקוביץ',
+  description: `תערוכה וירטואלית וחנות של הדפסי צילום פיין ארט מאת אביתר ברקוביץ, שצולמו בפילם. כל צילום בגדלים ${sizesText}, עם או בלי מסגרת. משלוח חינם.`,
 };
 
 export function printMeta(p) {
   return {
-    title: `${p.title} | הדפס צילום במהדורה מוגבלת | אביתר ברקוביץ`,
-    description: `${describe(p)} הדפס צילום פיין ארט מאת אביתר ברקוביץ, ב${EDITION_TEXT}, ${sizesText}, החל מ־₪${PRICE_MIN.toLocaleString('en-US')}. משלוח חינם.`,
+    title: `${p.title} | הדפס צילום | אביתר ברקוביץ`,
+    description: `${describe(p)} הדפס צילום פיין ארט מאת אביתר ברקוביץ, ${sizesText}, החל מ־₪${PRICE_MIN.toLocaleString('en-US')}. משלוח חינם.`,
   };
 }
 
@@ -104,8 +104,7 @@ export function productJSONLD(p) {
     '@context': 'https://schema.org',
     '@type': 'Product',
     name: p.title,
-    description: `${describe(p)} הדפס צילום פיין ארט על נייר ארכיוני 320 גרם, ב${EDITION_TEXT}.`,
-    additionalProperty: [{ '@type': 'PropertyValue', name: 'מהדורה', value: EDITION_TEXT }],
+    description: `${describe(p)} הדפס צילום פיין ארט על נייר ארכיוני 320 גרם.`,
     image: [SHOP.siteUrl + '/' + p.src],
     sku: `EB-${p.id}`,
     brand: { '@type': 'Brand', name: SHOP.contactName },

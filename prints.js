@@ -13,8 +13,6 @@ export const SHOP = {
   contactEmail: 'dodly1111@gmail.com',
   contactPhone: '0533401482',
   currency: 'ILS',
-  // Copies in each print's limited edition.
-  edition: 10,
   // The site's public address (no trailing slash), for search engines and link previews.
   siteUrl: 'https://prints.eviatarberkovich.com',
   portfolioUrl: 'https://eviatarberkovich.com',
@@ -88,9 +86,6 @@ export const SLOTS = [...new Set(PRINTS.map((p) => p.slot))].sort((a, b) => a - 
 // `shotIn` / `shotYear` are used only here; `place` / `year` are the ones shown in the panel.
 export const describe = (p) => `${p.alt} צולם ${p.shotIn}, ${p.shotYear}.`;
 
-// The edition, worded the same everywhere (print pages, product data, terms).
-export const EDITION_TEXT = 'מהדורה מוגבלת של 10 עותקים ממוספרים';
-
 export const placeYear = (p) => [p.place, p.year].filter(Boolean).join(', ');
 
 // Finishes are mutually exclusive: a print is either paper only, or framed in one of three
@@ -105,11 +100,11 @@ export const FINISHES = [
 export const FRAME_IDS = FINISHES.filter((f) => f.id !== 'paper').map((f) => f.id);
 
 // Prices in ILS. The frame price depends only on the size, never on the frame colour:
-//   30 × 45: print 1,100 + frame 500   = 1,600 framed
-//   60 × 90: print 2,000 + frame 1,500 = 3,500 framed
+//   30 × 45: print 400 + frame 520   =   920 framed
+//   60 × 90: print 650 + frame 1,500 = 2,150 framed
 export const SIZES = [
-  { id: '30x45', label: '⁦30 × 45⁩ ס״מ', long: 45, base: 1100, frame: 500 },
-  { id: '60x90', label: '⁦60 × 90⁩ ס״מ', long: 90, base: 2000, frame: 1500 },
+  { id: '30x45', label: '⁦30 × 45⁩ ס״מ', long: 45, base: 400, frame: 520 },
+  { id: '60x90', label: '⁦60 × 90⁩ ס״מ', long: 90, base: 650, frame: 1500 },
 ];
 
 export const sizeOf = (sizeId) => SIZES.find((s) => s.id === sizeId);

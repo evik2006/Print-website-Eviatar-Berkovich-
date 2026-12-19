@@ -59,7 +59,7 @@ function page({ path, title, description, image, imageAlt, jsonld, print }) {
   html = html.replace('<div class="drawer__more"></div>', () => `<div class="drawer__more">${infoMoreHTML()}</div>`);
   if (print) {
     html = fill(html, '<h1 class="visually-hidden">הדפסים מאת אביתר ברקוביץ׳</h1>',
-      `<h1 class="visually-hidden"><span lang="en">${esc(print.title)}</span> — הדפס צילום במהדורה מוגבלת מאת אביתר ברקוביץ׳</h1>`);
+      `<h1 class="visually-hidden"><span lang="en">${esc(print.title)}</span> — הדפס צילום מאת אביתר ברקוביץ׳</h1>`);
     html = fill(html, '<h2 class="panel__title" id="p-title" lang="en"></h2>',
       `<h2 class="panel__title" id="p-title" lang="en">${esc(print.title)}</h2>`);
     html = fill(html, '<img class="panel__img visually-hidden" alt="">',

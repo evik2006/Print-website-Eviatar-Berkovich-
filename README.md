@@ -28,7 +28,7 @@ Pushing to the GitHub repository's main branch deploys to Vercel. Vercel runs `n
    ```
 2. Add it to `PRINTS` in `prints.js` with `slug` (the page address), `title`, and `alt` (a one-sentence Hebrew description of the photo, used for screen readers and Google). `slot` is the wall position; to hang two prints one above the other, give both the same `slot` and add `tier: 'up'` / `tier: 'bottom'`.
 
-Prices are in `SIZES` in `prints.js`. The edition size, contact details and site address are in `SHOP`.
+Prices are in `SIZES` in `prints.js`. Contact details and the site address are in `SHOP`.
 
 ## Orders and payment
 
