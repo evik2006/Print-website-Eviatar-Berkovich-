@@ -89,10 +89,10 @@ for (const p of PRINTS) {
 const files = [
   'main.js', 'prints.js', 'content.js', 'styles.css', 'terms.html', 'accessibility.html', '404.html',
   'assets/logo-mark.png', 'assets/loupe.svg', 'assets/loupe-out.svg', 'assets/og.jpg',
-  'fonts/FbHatzofe-Regular.otf', 'fonts/FbHatzofe-Bold.otf', 'fonts/Bootzy TM Regular.otf', 'fonts/Trattatello.ttf',
+  'fonts/FbHatzofe-Regular.otf', 'fonts/FbHatzofe-Bold.otf', 'fonts/Bootzy TM Regular.otf', 'fonts/Trattatello-title.woff2',
   ...PRINTS.map((p) => p.src),
-  // Phone-size (1024 px) and tiny preview (64 px) versions, made from the full photo with
-  // `sips -Z 1024 -s formatOptions 80` and `sips -Z 64 -s formatOptions 70` (see README).
+  // Phone-size (1600 px) and tiny preview (64 px) versions, made from the full photo with
+  // `sips -Z 1600 -s formatOptions 85` and `sips -Z 64 -s formatOptions 70` (see README).
   ...PRINTS.map((p) => p.src.replace('photos/', 'photos/m/')),
   ...PRINTS.map((p) => p.src.replace('photos/', 'photos/t/')),
 ];

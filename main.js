@@ -14,12 +14,13 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isNarrow = () => innerWidth <= 720;
 // Phones and tablets (touch first): lighter rendering settings and smaller gallery photos.
 const COARSE = matchMedia('(pointer: coarse)').matches;
+const PHOTO_BIAS = { gallery: -0.5, opened: -1 };   // photo sharpness, see photoMat
 // Size of the 3D view. The canvas fills the *largest* viewport (CSS 100lvh), so it keeps its size
 // while a phone's address bar slides in and out; it only changes on rotation or a window resize.
 const view = { w: innerWidth, h: innerHeight };
 const tallPhone = () => isNarrow() && view.h > view.w;
 const baseFov = () => (view.w < view.h ? (tallPhone() ? 62 : 66) : 48);
-const SHEET = 0.62; // share of the screen covered by the product sheet on phones
+const SHEET = 0.52; // share of the screen covered by the product sheet on phones (styles.css: 52dvh)
 
 /* ------------------------------------------------------------------ */
 /* Layout of the corridor (metres)                                     */
@@ -75,9 +76,13 @@ const canvas = $('.stage');
 // Ask for the next frame to be drawn, with the lamp's shadow redrawn (see "Drawing on demand").
 let invalidate = () => {};
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' });   // stencil: photos mask the lamp beam
-// Phones: at most 1.5 device pixels per CSS pixel (sharp, and a third of the work of 3x). If a phone
-// still can't keep up while moving, this steps down to 1 (see adaptResolution).
-let pixelRatio = Math.min(devicePixelRatio, COARSE || isNarrow() ? 1.5 : 2);
+// Device pixels per CSS pixel. The gallery: up to 2 (on a 3x phone the difference from 3 can't be
+// seen in a moving 3D room, at under half the work); a phone that still can't keep up while moving
+// steps down to 1.5, never lower (see adaptResolution). An opened print: the screen's full
+// resolution (up to 3), so the photo is as sharp as the screen can show it.
+const RATIO_OPEN = Math.min(devicePixelRatio, 3);
+let walkRatio = Math.min(devicePixelRatio, 2);
+let pixelRatio = walkRatio;
 renderer.setPixelRatio(pixelRatio);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NeutralToneMapping;
@@ -180,11 +185,7 @@ const CONCRETE_SPAN = 4.8;
 function concreteCanvas(seed, bump = false) {
   const W = 1536; const H = 1344; const pxm = W / CONCRETE_SPAN;
   const yAt = (m) => (ROOM_H - m) * pxm;   // height above the floor -> canvas y
-  // Phones paint it at 75% (240 px per metre): a phone screen never shows the wall finer than that,
-  // so it looks the same, at about half the painting time. Drawn in the same coordinates, scaled.
-  const S = COARSE ? 0.75 : 1;
-  return canvasOf(Math.round(W * S), Math.round(H * S), (g) => {
-    g.scale(S, S);
+  return canvasOf(W, H, (g) => {
     const rnd = rng(seed);
     g.fillStyle = bump ? '#808080' : '#b8b2a7';
     g.fillRect(0, 0, W, H);
@@ -664,6 +665,19 @@ const exhibits = PRINTS.map((print, i) => {
     // Marks its pixels in the stencil buffer so the lamp's beam haze is never drawn over the image.
     stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
   });
+  // Sharper photos: the graphics card shows a shrunk photo by blending toward a half-size copy, which
+  // softens the film grain and edges. A negative bias picks the larger copy instead: half a step in
+  // the gallery (fine grain doesn't shimmer while walking), a full step on the opened print, so it is
+  // drawn from the full-size pixels, as sharp as the screen can show.
+  const photoBias = { value: PHOTO_BIAS.gallery };
+  photoMat.onBeforeCompile = (shader) => {
+    shader.uniforms.photoBias = photoBias;
+    shader.fragmentShader = 'uniform float photoBias;\n' + shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      THREE.ShaderChunk.emissivemap_fragment.replace('texture2D( emissiveMap, vEmissiveMapUv )', 'texture2D( emissiveMap, vEmissiveMapUv, photoBias )'),
+    );
+  };
+  photoMat.customProgramCacheKey = () => 'photo-bias';
 
   // Contact shadow sits on the curved wall itself.
   const shadow = wallPatch(R_OUT - 0.004, 1, 1, MAT.shadow.clone());
@@ -671,7 +685,7 @@ const exhibits = PRINTS.map((print, i) => {
   corridor.add(shadow);
 
   const ex = {
-    print, index: i, slot: print.slot, tier: print.tier || null, theta, group, photoMat, shadow,
+    print, index: i, slot: print.slot, tier: print.tier || null, theta, group, photoMat, photoBias, shadow,
     aspect: 1.5, built: null, lift: 0, liftGoal: 0, hover: 0, hoverGoal: 0, holder: new THREE.Group(),
     gridPos: null, gridOuter: null,
   };
@@ -732,7 +746,7 @@ function relayout(ex) {
 
 /* ---------- Photos: a tiny blurred preview at once, then each print's photo, nearest first ---------- */
 // photos/t/: 64 px previews (2 KB each), all loaded straight away so no frame is ever empty.
-// photos/m/: 1024 px gallery versions for phones. Full size (photos/) on computers, and on phones
+// photos/m/: 1600 px gallery versions for phones. Full size (photos/) on computers, and on phones
 // only for the print that is opened. Decoding happens off the main thread (img.decode()).
 const PHOTO = {
   preview: (p) => p.src.replace('photos/', 'photos/t/'),
@@ -831,7 +845,7 @@ let lampLevel = 1;
 // The single shadow-casting spot, moved to whichever lamp is on.
 const spot = new THREE.SpotLight(LAMP_COLOR, 0, 0, LAMP_ANGLE, LAMP_PENUMBRA, 1.4);
 spot.castShadow = true;
-spot.shadow.mapSize.setScalar(isNarrow() ? 1024 : 2048);
+spot.shadow.mapSize.setScalar(2048);
 spot.shadow.bias = -0.0002;
 spot.shadow.normalBias = 0.01;
 spot.shadow.camera.near = 0.3;
@@ -1864,6 +1878,12 @@ function viewport() {
     return { wFrac: 1, hFrac: (bottom - top) / view.h, px: 0, py: view.h / 2 - (top + bottom) / 2 };
   }
   const panelW = Math.min(460, view.w);
+  if (COARSE) {
+    // Phones on their side: the print fills the height, so keep it between the links at the top
+    // and the preview switcher at the bottom.
+    const top = 56; const bottom = view.h - 80;
+    return { wFrac: 1 - panelW / view.w, hFrac: (bottom - top) / view.h, px: panelW / 2, py: view.h / 2 - (top + bottom) / 2 };
+  }
   return { wFrac: 1 - panelW / view.w, hFrac: 1, px: panelW / 2, py: 0 };
 }
 
@@ -1900,6 +1920,23 @@ function largestOuter(ex) {
   return ex.aspect >= 1 ? { w: long, h: short } : { w: short, h: long };
 }
 
+// Outer size of the print as it is now (frame and masking tape included), measured once per build.
+function openedOuter(ex) {
+  if (!ex.built.opened) {
+    // In the print's own axes, wherever it hangs at the moment.
+    const art = ex.built.art; art.updateWorldMatrix(true, true);
+    const toArt = art.parent ? art.parent.matrixWorld.clone().invert() : new THREE.Matrix4(); const box = new THREE.Box3(); const m = new THREE.Matrix4();
+    art.traverse((o) => {
+      if (!o.isMesh) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      box.union(o.geometry.boundingBox.clone().applyMatrix4(m.multiplyMatrices(toArt, o.matrixWorld)));
+    });
+    const size = box.getSize(new THREE.Vector3());
+    ex.built.opened = { w: size.x, h: size.y };
+  }
+  return ex.built.opened;
+}
+
 function fullGoal(i) {
   const { ex, n, right, centre } = exhibitFrame(i);
   const vp = viewport();
@@ -1907,8 +1944,11 @@ function fullGoal(i) {
   // The camera is placed for the largest size and stays there whatever size is chosen,
   // so changing size changes how big the print looks on the wall (60 × 90 is twice
   // the 30 × 45 on each side, four times the area).
-  const fill = 0.8;
-  const { w: refW, h: refH } = largestOuter(ex);
+  // Phones: the screen is small, so the print chosen fills the free area instead (tape included),
+  // whatever its size; the two sizes then differ only in the size line of the sheet.
+  const phone = COARSE || isNarrow();
+  const fill = phone ? 0.94 : 0.8;
+  const { w: refW, h: refH } = phone ? openedOuter(ex) : largestOuter(ex);
   const dist = Math.max(
     refH / (2 * t * vp.hFrac * fill),
     refW / (2 * t * camera.aspect * vp.wFrac * fill),
@@ -2032,18 +2072,23 @@ for (const type of ['pointerdown', 'pointerup', 'click', 'keydown', 'change', 'i
   addEventListener(type, () => { activeUntil = performance.now() + 1200; renderer.shadowMap.needsUpdate = true; }, { capture: true, passive: true });
 }
 
-// Phones: if drawing can't keep up while moving (under ~33 frames a second), draw fewer pixels.
+function setPixelRatio(r) {
+  if (r === pixelRatio) return;
+  pixelRatio = r;
+  renderer.setPixelRatio(r);
+  renderer.setSize(view.w, view.h, false);
+  invalidate();
+}
+// Phones, in the gallery: if drawing can't keep up while moving (under ~33 frames a second), draw
+// a little fewer pixels, down to 1.5 per CSS pixel at the least.
 const perf = { frames: 0, time: 0, lastDrawn: false };
 function adaptResolution(dt, drew) {
-  if (!COARSE || pixelRatio <= 1) return;
+  setPixelRatio(state.focused !== null ? RATIO_OPEN : walkRatio);
+  if (!COARSE || state.focused !== null || walkRatio <= 1.5) { perf.frames = 0; perf.time = 0; perf.lastDrawn = false; return; }
   if (drew && perf.lastDrawn) {
     perf.frames += 1; perf.time += dt;
     if (perf.frames >= 45) {
-      if (perf.time / perf.frames > 1 / 33) {
-        pixelRatio = Math.max(1, pixelRatio - 0.25);
-        renderer.setPixelRatio(pixelRatio);
-        renderer.setSize(view.w, view.h, false);
-      }
+      if (perf.time / perf.frames > 1 / 33) walkRatio = Math.max(1.5, walkRatio - 0.25);
       perf.frames = 0; perf.time = 0;
     }
   }
@@ -2076,6 +2121,7 @@ function frame() {
     // Paper tooth only on the open print in Detail: elsewhere the lamp must not touch the image, and
     // fine bump noise shimmers when minified far down the room.
     const tooth = ex.index === state.focused && state.preview === 'detail';
+    ex.photoBias.value = ex.index === state.focused ? PHOTO_BIAS.opened : PHOTO_BIAS.gallery;
     ex.photoMat.bumpScale = tooth ? 0.25 : 0;
     ex.photoMat.specularIntensity = tooth ? 0.15 : 0;
     ex.lift += (ex.liftGoal - ex.lift) * (reduceMotion ? 1 : 1 - Math.exp(-dt * 6));

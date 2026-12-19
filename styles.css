@@ -1,6 +1,8 @@
 /* FbHatzofe Regular: Hebrew copy. FbHatzofe Bold: Hebrew headings, titles and option labels.
    Bootzy: all English text (artwork titles). Trattatello: only the "Eviatar Berkovich PRINTS"
-   wall title painted in the 3D scene (main.js). */
+   wall title painted in the 3D scene (main.js). Trattatello-title.woff2 is Trattatello.ttf with
+   only the letters of that title kept (every other letter emptied, all of the font's tables kept),
+   so the title is drawn exactly as before at a tenth of the size; to change the title, remake it. */
 @font-face {
   font-family: "FbHatzofe";
   src: url("fonts/FbHatzofe-Regular.otf") format("opentype");
@@ -21,7 +23,7 @@
 }
 @font-face {
   font-family: "Trattatello";
-  src: url("fonts/Trattatello.ttf") format("truetype");
+  src: url("fonts/Trattatello-title.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
 }
@@ -452,13 +454,13 @@ details p a { color: var(--ink); text-underline-offset: 3px; }
   .topbar__nav .link { font-size: 15px; }
   .mode button { padding: 7px 13px; font-size: 12px; }
   .panel {
-    inset: auto 0 0 0; width: 100%; height: 62dvh;
+    inset: auto 0 0 0; width: 100%; height: 52dvh;
     box-shadow: 0 -1px 0 var(--line), 0 -30px 60px -30px rgba(0,0,0,.2);
   }
   .panel__top { margin-bottom: 16px; }
   .panel__logo { height: 28px; }
   body.is-focused .brand { opacity: 0; pointer-events: none; }   /* the sheet shows it beside "back" */
-  .views { left: 50%; bottom: calc(62dvh + 12px); }
+  .views { left: 50%; bottom: calc(52dvh + 12px); }  /* 52dvh: SHEET in main.js */
   .views button { padding: 8px 12px; }
   .panel__title { font-size: 38px; }
   @starting-style {
