@@ -750,7 +750,8 @@ function relayout(ex) {
 // only for the print that is opened. Decoding happens off the main thread (img.decode()).
 const PHOTO = {
   preview: (p) => p.src.replace('photos/', 'photos/t/'),
-  gallery: (p) => (COARSE || isNarrow() ? p.src.replace('photos/', 'photos/m/') : p.src),
+  // ?v=2: the 1600 px versions (browsers keep photos a week; a new tag makes them fetch the new ones).
+  gallery: (p) => (COARSE || isNarrow() ? p.src.replace('photos/', 'photos/m/') + '?v=2' : p.src),
   full: (p) => p.src,
 };
 async function loadImage(url) {

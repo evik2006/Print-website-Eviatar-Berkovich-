@@ -35,7 +35,7 @@ function page({ path, title, description, image, imageAlt, jsonld, print }) {
   // Start the nearest photos downloading at once, in parallel with the 3D set-up: the phone-size
   // versions on touch screens, full size elsewhere (the same files the gallery then asks for).
   const near = print ? [print] : PRINTS.filter((p) => p.slot <= 1);
-  const preload = near.map((p) => `  <link rel="preload" as="image" href="/${p.src.replace('photos/', 'photos/m/')}" media="(pointer: coarse), (max-width: 720px)">
+  const preload = near.map((p) => `  <link rel="preload" as="image" href="/${p.src.replace('photos/', 'photos/m/')}?v=2" media="(pointer: coarse), (max-width: 720px)">
   <link rel="preload" as="image" href="/${p.src}" media="(pointer: fine) and (min-width: 721px)">`).join('\n');
   html = fill(html, '</head>', `${preload}
   <link rel="canonical" href="${url}">
