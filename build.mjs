@@ -95,6 +95,8 @@ const files = [
   // `sips -Z 1600 -s formatOptions 85` and `sips -Z 64 -s formatOptions 70` (see README).
   ...PRINTS.map((p) => p.src.replace('photos/', 'photos/m/')),
   ...PRINTS.map((p) => p.src.replace('photos/', 'photos/t/')),
+  // Order-email thumbnails (160 px, `sips -Z 160 -s formatOptions 80`), linked from the emails.
+  ...PRINTS.map((p) => p.src.replace('photos/', 'photos/e/')),
 ];
 for (const f of files) {
   if (!existsSync(f)) throw new Error(`build: missing ${f}`);

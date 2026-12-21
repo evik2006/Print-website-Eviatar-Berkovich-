@@ -25,6 +25,7 @@ Pushing to the GitHub repository's main branch deploys to Vercel. Vercel runs `n
    cd photos && f=<slug>-eviatar-berkovich.jpg
    sips -Z 1600 -s format jpeg -s formatOptions 85 "$f" --out "m/$f"
    sips -Z 64 -s format jpeg -s formatOptions 70 "$f" --out "t/$f"
+   sips -Z 160 -s format jpeg -s formatOptions 80 "$f" --out "e/$f"   # thumbnail in the order emails
    ```
 2. Add it to `PRINTS` in `prints.js` with `slug` (the page address), `title`, and `alt` (a one-sentence Hebrew description of the photo, used for screen readers and Google). `slot` is the wall position; to hang two prints one above the other, give both the same `slot` and add `tier: 'up'` / `tier: 'bottom'`.
 
