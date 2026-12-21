@@ -108,7 +108,7 @@
     <p class="cart-empty">הסל ריק.</p>
     <div class="drawer__foot">
       <div class="total"><span class="total__label">סכום ביניים</span><output class="cart-subtotal"></output></div>
-      <button class="btn checkout" type="button">לתשלום</button>
+      <button class="btn checkout" type="button">להזמנה</button>
     </div>
     <div class="drawer__more"></div>
   </dialog>
@@ -119,6 +119,14 @@
       <h2 id="checkout-title">פרטי תקשורת</h2>
       <button class="icon-btn" type="button" data-close aria-label="סגירה">×</button>
     </div>
+    <!-- Shown once the order has been sent -->
+    <section class="order-done" hidden tabindex="-1" aria-labelledby="order-done-title">
+      <h3 id="order-done-title">ההזמנה התקבלה. תודה!</h3>
+      <p class="order-done__no">מספר הזמנה: <bdi class="order-no" lang="en"></bdi></p>
+      <p class="order-done__mail">אישור עם סיכום ההזמנה נשלח אל <bdi class="order-email" lang="en"></bdi>. אם הוא לא מגיע בתוך כמה דקות, כדאי לבדוק גם בתיקיית הספאם.</p>
+      <p class="order-done__next"></p>
+      <button class="btn order-done__close" type="button">חזרה לגלריה</button>
+    </section>
     <div class="checkout-layout">
     <div class="checkout-main">
     <button class="back checkout-back" type="button" data-back-to-cart><span aria-hidden="true">→</span> חזרה לסל</button>
@@ -159,6 +167,8 @@
         </fieldset>
 
         <p class="checkout-note">משלוח חינם עד הבית, עד 30 ימי עסקים - נמסר ישירות על ידי היוצר.</p>
+        <!-- Left empty by people (it is hidden); bots that fill in every field are turned away -->
+        <label class="hp" aria-hidden="true">אתר אינטרנט<input name="website" tabindex="-1" autocomplete="off"></label>
 
         <fieldset class="field-group">
           <legend>כתובת לחיוב</legend>
@@ -186,13 +196,9 @@
         <label class="field consent">
           <span class="consent__row"><input type="checkbox" name="terms" required><span>קראתי ואני מסכים/ה ל<a href="/terms" target="_blank" rel="noopener">תקנון האתר</a></span></span>
         </label>
-        <button class="btn checkout-submit" type="submit">לתשלום עכשיו</button>
-        <p class="checkout-mode-note" hidden>התשלום אינו מתבצע באתר בשלב זה. לאחר שליחת ההזמנה בדוא״ל ניצור איתך קשר לאישור ההזמנה ולתיאום התשלום.</p>
+        <button class="btn checkout-submit" type="submit">שליחת ההזמנה</button>
+        <p class="checkout-mode-note">התשלום אינו מתבצע באתר. אחרי שליחת ההזמנה אצור איתך קשר בתוך יום עסקים אחד (ראשון עד חמישי, ושישי עד 13:00) כדי להשלים את התשלום.</p>
         <p class="checkout-status" role="status"></p>
-        <div class="order-sent" hidden>
-          <p>נפתח מייל עם פרטי ההזמנה <bdi class="order-no"></bdi>. יש לשלוח אותו כדי להשלים את ההזמנה.</p>
-          <p>המייל לא נפתח? <button class="order-copy" type="button">העתקת פרטי ההזמנה</button> ושלחו אותם אל <a class="order-mail" lang="en"></a></p>
-        </div>
       </div>
     </form>
     </div>

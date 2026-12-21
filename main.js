@@ -2788,8 +2788,10 @@ const FIELD_ERRORS = {
 };
 $('[name="phone"]', checkoutForm).pattern = '\\+?[0-9][0-9 \\-]{7,}';
 
+let checkoutOpenedAt = 0;   // spam check: the server turns away forms sent in under 3 seconds
 $('.checkout', cartDlg).addEventListener('click', () => {
   cartDlg.close();
+  checkoutOpenedAt = performance.now();
   checkoutDlg.showModal();
 });
 $('[data-back-to-cart]', checkoutDlg).addEventListener('click', () => {
@@ -2816,15 +2818,15 @@ function fieldError(input) {
   input.setAttribute('aria-invalid', 'true');
 }
 checkoutForm.addEventListener('input', (e) => {
-  if (e.target.hasAttribute('aria-invalid')) fieldError(e.target);
+  if (e.target.hasAttribute('aria-invalid') && e.target.closest('.field')) fieldError(e.target);
   $('.checkout-status', checkoutForm).textContent = '';
 });
-checkoutForm.addEventListener('focusout', (e) => { if (e.target.matches('input:not([type="radio"]):not([type="checkbox"])') && e.target.value) fieldError(e.target); });
+checkoutForm.addEventListener('focusout', (e) => { if (e.target.matches('input:not([type="radio"]):not([type="checkbox"]):not([name="website"])') && e.target.value) fieldError(e.target); });
 
 checkoutForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const status = $('.checkout-status', checkoutForm);
-  const inputs = $$('input:not([type="radio"]):not(:disabled)', checkoutForm);
+  const inputs = $$('input:not([type="radio"]):not(:disabled):not([name="website"])', checkoutForm);
   inputs.forEach(fieldError);
   const bad = inputs.find((i) => !i.validity.valid);
   if (bad) { bad.focus(); status.textContent = 'נא להשלים את השדות המסומנים.'; return; }
@@ -2834,74 +2836,103 @@ checkoutForm.addEventListener('submit', (e) => {
     city: f[`${pre}city`], street: f[`${pre}street`], house: f[`${pre}house`],
     apartment: f[`${pre}apartment`] || '', zip: f[`${pre}zip`],
   });
-  const items = cartLines().map(({ p, it, price }) => ({
-    id: p.id, title: p.title, size: it.size, finish: it.finish, qty: it.qty,
-    sizeLabel: sizeOf(it.size).label, finishLabel: finishOf(it.finish).label, price,
-  }));
-  const totals = orderTotals();
-  const shipping = address('');
   const order = {
     customer: { firstName: f.firstName, lastName: f.lastName, email: f.email, phone: f.phone },
-    shipping,
-    billing: f.billingSame === 'no' ? address('billing_') : shipping,
-    items,
-    subtotal: totals.subtotal,
-    discount: discount ? { code: discount.code, amount: totals.off } : null,
-    total: totals.total,
-    currency: SHOP.currency,
+    shipping: address(''),
+    billing: f.billingSame === 'no' ? address('billing_') : null,
+    items: cartLines().map(({ p, it }) => ({ id: p.id, size: it.size, finish: it.finish, qty: it.qty })),
+    discountCode: discount ? discount.code : '',
+    termsAccepted: true,          // the customer ticked "קראתי ואני מסכים/ה לתקנון האתר"
+    website: f.website || '',     // the hidden field (spam check)
+    elapsed: Math.round(performance.now() - checkoutOpenedAt),
   };
-  order.termsAcceptedAt = new Date().toISOString();   // the customer ticked "קראתי ואני מסכים/ה לתקנון האתר"
-  sessionStorage.setItem('order', JSON.stringify(order));
-  // Hook for the payment provider: listen for this event, or set SHOP.checkoutUrl.
-  window.dispatchEvent(new CustomEvent('checkout:pay', { detail: order }));
-  if (SHOP.checkoutUrl) { location.href = SHOP.checkoutUrl; return; }
-  sendOrderByEmail(order);
+  sendOrder(order);
 });
 
-// Until online payment is connected (SHOP.checkoutUrl), the order goes by email: the customer's
-// mail app opens with the order written out, addressed to the shop.
-const emailOrders = !SHOP.checkoutUrl;
-if (emailOrders) {
-  $('.checkout', cartDlg).textContent = 'להזמנה';
-  $('.checkout-submit', checkoutForm).textContent = 'שליחת ההזמנה';
-  $('.checkout-mode-note', checkoutForm).hidden = false;
+/* ---------- Sending the order ---------- */
+// The order goes to the site's server (api/order.js), which prices it again from the catalogue and
+// emails it to the shop and a confirmation to the customer. Payment is arranged afterwards, directly.
+const submitBtn = $('.checkout-submit', checkoutForm);
+let sending = false;
+async function sendOrder(order) {
+  if (sending) return;
+  sending = true;
+  const status = $('.checkout-status', checkoutForm);
+  status.textContent = '';
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'שולח את ההזמנה…';
+  let res = null; let data = {};
+  try {
+    res = await fetch('/api/order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(order) });
+    data = await res.json().catch(() => ({}));
+  } catch { /* no connection: handled below */ }
+  sending = false;
+  submitBtn.disabled = false;
+  submitBtn.textContent = 'שליחת ההזמנה';
+  if (res?.ok && data.ok) { orderDone(order, data); return; }
+  const contact = `<a href="tel:${SHOP.contactPhone}" dir="ltr">${SHOP.contactPhone}</a>`;
+  if (data.error === 'too-fast') status.textContent = 'נא לנסות שוב בעוד רגע.';
+  else if (data.error === 'rate') status.innerHTML = `נשלחו כמה הזמנות ברצף. אפשר לנסות שוב בעוד כמה דקות, או להתקשר: ${contact}.`;
+  else if (data.error === 'invalid') {
+    const input = data.field && checkoutForm.elements[data.field];
+    if (input instanceof HTMLInputElement) { input.setAttribute('aria-invalid', 'true'); input.focus(); }
+    status.textContent = 'חלק מהפרטים אינם תקינים. נא לבדוק אותם ולנסות שוב.';
+  } else {
+    // The order did not reach the shop: say so, and offer the customer's own email as a way round.
+    const mail = `mailto:${SHOP.contactEmail}?subject=${encodeURIComponent('הזמנה מהאתר')}&body=${encodeURIComponent(orderText(order))}`;
+    status.innerHTML = `ההזמנה לא נשלחה בגלל תקלה. אפשר לנסות שוב, <a href="${mail}">לשלוח אותה במייל</a> או להתקשר: ${contact}.`;
+  }
 }
+
 function orderText(o) {
   const addr = (a) => `${a.street} ${a.house}${a.apartment ? `, דירה ${a.apartment}` : ''}, ${a.city}, ${a.zip}`;
+  const lines = cartLines();
+  const { subtotal, off, total } = orderTotals();
   return [
-    `הזמנה ${o.number}`,
+    ...lines.map(({ p, it, price }) => `${it.qty} × ${p.title} — ${sizeOf(it.size).label.replace(/[\u2066\u2069]/g, '')}, ${finishOf(it.finish).label} — ${formatILS(price * it.qty)}`),
     '',
-    ...o.items.map((it) => `${it.qty} × ${it.title} — ${it.sizeLabel.replace(/[\u2066\u2069]/g, '')}, ${it.finishLabel} — ${formatILS(it.price * it.qty)}`),
-    '',
-    `סכום ביניים: ${formatILS(o.subtotal)}`,
-    ...(o.discount ? [`הנחה (${o.discount.code}): −${formatILS(o.discount.amount)}`] : []),
+    `סכום ביניים: ${formatILS(subtotal)}`,
+    ...(off ? [`הנחה (${discount.code}): −${formatILS(off)}`] : []),
     'משלוח: חינם',
-    `סה״כ לתשלום: ${formatILS(o.total)}`,
+    `סה״כ לתשלום: ${formatILS(total)}`,
     '',
     `שם: ${o.customer.firstName} ${o.customer.lastName}`,
     `אימייל: ${o.customer.email}`,
     `טלפון: ${o.customer.phone}`,
     `כתובת למשלוח: ${addr(o.shipping)}`,
-    `כתובת לחיוב: ${o.billing === o.shipping ? 'זהה לכתובת המשלוח' : addr(o.billing)}`,
+    `כתובת לחיוב: ${o.billing ? addr(o.billing) : 'זהה לכתובת המשלוח'}`,
     '',
     'קראתי ואני מסכים/ה לתקנון האתר.',
   ].join('\n');
 }
-function sendOrderByEmail(order) {
-  const d = new Date();
-  order.number = `EB-${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${Math.floor(1000 + Math.random() * 9000)}`;
-  const text = orderText(order);
-  const box = $('.order-sent', checkoutForm);
-  $('.order-no', box).textContent = order.number;
-  const mail = $('.order-mail', box);
-  mail.href = `mailto:${SHOP.contactEmail}`; mail.textContent = SHOP.contactEmail;
-  $('.order-copy', box).onclick = async (e) => {
-    try { await navigator.clipboard.writeText(text); e.target.textContent = 'הפרטים הועתקו'; } catch { e.target.textContent = 'ההעתקה נכשלה'; }
-  };
-  $('.checkout-status', checkoutForm).textContent = '';
-  box.hidden = false;
-  location.href = `mailto:${SHOP.contactEmail}?subject=${encodeURIComponent(`הזמנה ${order.number}`)}&body=${encodeURIComponent(text)}`;
+
+// Sent: the confirmation replaces the form, and the cart empties.
+const doneBox = $('.order-done', checkoutDlg);
+function orderDone(order, data) {
+  $('.order-no', doneBox).textContent = data.number;
+  $('.order-email', doneBox).textContent = order.customer.email;
+  $('.order-done__mail', doneBox).hidden = data.customerSent === false;
+  $('.order-done__next', doneBox).textContent = `${data.weekend ? 'ההזמנה התקבלה בסוף השבוע, ולכן אטפל בה החל מיום ראשון. ' : ''}אצור איתך קשר ${data.contactBy || 'בתוך יום עסקים אחד'} כדי להשלים את התשלום.`;
+  checkoutDlg.classList.add('is-done');
+  $('#checkout-title').textContent = 'אישור הזמנה';
+  doneBox.hidden = false;
+  checkoutDlg.scrollTop = 0;
+  doneBox.focus();
+  state.cart = [];
+  saveCart();
+  discount = null;
+  $('.discount input', checkoutDlg).value = '';
+  $('.discount__status', checkoutDlg).textContent = '';
+  renderCart();
+  checkoutForm.reset();
+  syncBilling();
 }
+$('.order-done__close', doneBox).addEventListener('click', () => checkoutDlg.close());
+checkoutDlg.addEventListener('close', () => {
+  checkoutDlg.classList.remove('is-done');
+  $('#checkout-title').textContent = 'פרטי תקשורת';
+  doneBox.hidden = true;
+});
 
 /* ---------- Info: bio / CV ---------- */
 // Already in the built pages (build.mjs); filled here too so the unbuilt page works the same.

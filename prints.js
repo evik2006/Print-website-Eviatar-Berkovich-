@@ -5,10 +5,8 @@
 
 export const SHOP = {
   name: 'Eviatar Berkovich',
-  // Payment page. "לתשלום עכשיו" saves the order (items + contact/shipping/billing details) to
-  // sessionStorage under 'order' and goes here. Empty until the payment provider is connected.
-  checkoutUrl: '',
   // Contact details: "יצירת קשר" in the about drawer; the email also sits at the foot of the cart.
+  // Orders are emailed to contactEmail (api/order.js), and customers' replies go there too.
   contactName: 'אביתר ברקוביץ',
   contactEmail: 'dodly1111@gmail.com',
   contactPhone: '0533401482',

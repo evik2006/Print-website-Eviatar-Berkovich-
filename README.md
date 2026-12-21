@@ -32,7 +32,16 @@ Prices are in `SIZES` in `prints.js`. Contact details and the site address are i
 
 ## Orders and payment
 
-`SHOP.checkoutUrl` in `prints.js` is empty, so orders go by email: after the contact form, the customer's mail app opens with the order addressed to `SHOP.contactEmail`. When the payment provider is connected, set `SHOP.checkoutUrl`. The buttons then read "לתשלום", and the form saves the order to `sessionStorage` (`order`), fires a `checkout:pay` event and goes to the payment page.
+There is no payment on the site. "שליחת ההזמנה" sends the order to `api/order.js` (a Vercel function), which checks it, prices it again from `prints.js`, and sends two emails through [Resend](https://resend.com) from `orders@prints.eviatarberkovich.com`:
+
+- to the shop (`SHOP.contactEmail`): the order and the customer's details; "reply" goes to the customer;
+- to the customer: the order summary and when they'll be contacted to arrange payment (by the end of the next business day: Sunday to Thursday, and Friday until 13:00; orders from Friday 13:00 to Saturday are handled from Sunday); "reply" goes to the shop.
+
+The Resend key is the `RESEND_API_KEY` environment variable in Vercel (Settings → Environment Variables). The sending domain is prints.eviatarberkovich.com (verified in Resend); its records (DKIM `resend._domainkey.prints`, SPF and bounces on `send.prints`, DMARC `_dmarc.prints`) are in Vercel's DNS for eviatarberkovich.com.
+
+Spam protection: a hidden form field, a minimum time on the form, a same-site check, at most 5 orders per visitor per 15 minutes, and server-side checks of every field.
+
+To try orders locally without sending email: `ORDER_DRY_RUN=1 node serve.mjs dist` (after `node build.mjs`); the emails it would send are at `/api/_sent`.
 
 ## Files
 
@@ -41,5 +50,6 @@ Prices are in `SIZES` in `prints.js`. Contact details and the site address are i
 - `main.js` – three.js corridor, camera, product panel, cart, checkout
 - `prints.js` – catalogue, pricing and shop details
 - `terms.html`, `accessibility.html`, `404.html` – terms (including cancellations and privacy), accessibility statement, not-found page
+- `api/order.js`, `api/_order.js` – receiving an order and sending its emails (checks, business days, email text)
 - `build.mjs`, `vercel.json` – the build and hosting settings
 - `fonts/` – FbHatzofe (Hebrew), Bootzy (English titles), Trattatello (the wall title in the 3D scene). The site uses `Trattatello-title.woff2`: `Trattatello.ttf` with only the letters of "Eviatar Berkovich PRINTS" kept (77 KB instead of 932 KB, drawn identically). If the wall title's text changes, remake it from the full font with the new letters.
