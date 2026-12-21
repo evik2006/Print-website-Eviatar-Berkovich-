@@ -59,6 +59,8 @@
 
   <!-- Product -->
   <dialog class="panel" id="product" aria-labelledby="p-title">
+    <!-- Touch screens: the 3D view around the sheet, for pinching, dragging and swiping the print (main.js) -->
+    <div class="panel__stage" aria-hidden="true"></div>
     <div class="views" role="radiogroup" aria-label="תצוגה">
       <button type="button" role="radio" data-preview="full" aria-checked="true">מלא</button>
       <button type="button" role="radio" data-preview="detail" aria-checked="false">תקריב</button>
@@ -227,6 +229,9 @@
     <div class="info-body"></div>
     <div class="drawer__more"></div>
   </dialog>
+
+  <!-- Phones: the logo at the top right over an open print, the cart, about and checkout (main.js moves it into the open dialog) -->
+  <a class="home-logo" href="/" popover="manual" aria-label="אביתר ברקוביץ׳ — הדפסים, דף הבית"><img src="/assets/logo-mark.png?v=2" alt="" width="172" height="240"></a>
 
   <script type="module" src="/main.js"></script>
 </body>

@@ -35,6 +35,8 @@
   --muted: #5f5f5c;
   --line: rgba(20, 20, 20, 0.14);
   --red: #9b1c1f;
+  --green: #1d6b34;
+  --logo-h: 56px;
   --body: "FbHatzofe", "Arial Hebrew", "Noto Sans Hebrew", Arial, sans-serif;
   --head: var(--body);
   --title: "Bootzy", "Palatino", serif;
@@ -77,7 +79,34 @@ button { font: inherit; color: inherit; }
   pointer-events: none;
 }
 .topbar > * { pointer-events: auto; }
-.brand img { width: auto; height: 56px; }
+.brand img { width: auto; height: var(--logo-h); }
+/* A larger tap area around the logo, without moving it */
+.brand { display: block; line-height: 0; padding: 8px; margin: -8px; }
+
+/* Phones and tablets: the same logo, in the same place, over an open print, the cart, about and
+   checkout (a popover in the open dialog, see main.js). */
+.home-logo {
+  position: fixed; inset: 6px calc(var(--gutter) - 8px) auto auto; margin: 0;
+  display: block; padding: 8px; border: 0; background: none; overflow: visible; line-height: 0;
+}
+.home-logo img { width: auto; height: var(--logo-h); }
+.has-home-logo .panel__brand { display: none; }
+/* Headings beside it, not under it; the heading row stays put so scrolled text never runs under the logo */
+.has-home-logo .drawer__head {
+  min-height: calc(var(--logo-h) + 28px);
+  padding-inline-start: calc(var(--gutter) + var(--logo-h) * 0.72 + 14px);
+  position: sticky; top: 0; z-index: 1; background: var(--surface);
+}
+@media (min-width: 721px) {
+  /* The sheet beside the print reaches the top of the screen: "back" goes beside the logo, in a row
+     that stays at the top while the sheet scrolls */
+  .has-home-logo .panel__top {
+    position: sticky; top: 0; z-index: 1; background: var(--surface);
+    min-height: calc(var(--logo-h) + 28px);
+    margin: -22px calc(-1 * clamp(20px, 3vw, 36px)) 18px;
+    padding-inline: calc(var(--gutter) + var(--logo-h) * 0.72 + 14px) clamp(20px, 3vw, 36px);
+  }
+}
 .topbar__nav { display: flex; align-items: center; gap: clamp(10px, 2.4vw, 28px); }
 
 .link {
@@ -118,6 +147,17 @@ body.is-focused .mode { opacity: 0; pointer-events: none; }
 
 /* Grid view: no walk, so no scrolling, caption or progress */
 body.is-grid .scroll-track { display: none; }
+/* Sideways swipes walk the gallery (main.js); up and down stays the page's scrolling */
+.gallery { touch-action: pan-y; touch-action: pan-y pinch-zoom; }
+/* Touch screens: fingers on the open print pinch, drag and swipe it (main.js), not the page. A real
+   element over the 3D view around the sheet: the dialog's backdrop can't take over touches. */
+.panel__stage { display: none; }
+@media (pointer: coarse) {
+  .panel__stage { display: block; position: fixed; inset: 0 min(460px, 100%) 0 0; touch-action: none; }
+}
+@media (pointer: coarse) and (max-width: 720px) {
+  .panel__stage { inset: 0 0 52dvh 0; }   /* above the sheet (52dvh, as .panel) */
+}
 body.is-grid .caption { opacity: 0; pointer-events: none; }
 body.is-grid .gallery::after { opacity: 0; }
 body.is-grid .stage { cursor: default; }
@@ -269,7 +309,7 @@ legend { padding: 0; margin-bottom: 10px; font: 700 13px/1 var(--head); }
 .btn:hover { background: var(--red); border-color: var(--red); }
 .btn:active { transform: translateY(1px); }
 .btn[aria-disabled="true"] { opacity: 0.35; pointer-events: none; }
-.added { min-height: 1.6em; margin: 10px 0 18px; font-size: 13px; color: var(--red); }
+.added { min-height: 1.6em; margin: 10px 0 18px; font-size: 13px; color: var(--green); }
 
 details { border-top: 1px solid var(--line); }
 details:last-child { border-bottom: 1px solid var(--line); }
@@ -449,7 +489,7 @@ details p a { color: var(--ink); text-underline-offset: 3px; }
 
 /* ---------- Small screens ---------- */
 @media (max-width: 720px) {
-  .brand img { height: 44px; }
+  :root { --logo-h: 44px; }
   .link { font-size: 12px; }
   .topbar__nav .link { font-size: 15px; }
   .mode button { padding: 7px 13px; font-size: 12px; }
@@ -483,6 +523,7 @@ details p a { color: var(--ink); text-underline-offset: 3px; }
   --muted: #a9a7a2;
   --line: rgba(255, 255, 255, 0.18);
   --red: #ff7a6e;
+  --green: #6fd48d;
   color: var(--ink);
   box-shadow: -1px 0 0 var(--line);
 }

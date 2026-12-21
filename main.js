@@ -1657,6 +1657,8 @@ function setView(home, ex) {
     if (token !== viewToken) return;
     if (home) {
       if (!homeBuilt) buildHome();
+      // The print before it (the visitor swiped from one print to the next) goes back to its wall.
+      for (const e of exhibits) if (e !== ex && e.holder.parent === homeHang) { e.group.add(e.holder); relayout(e); }
       homeHang.add(ex.holder);              // the print leaves the gallery for the black product view
       ex.holder.position.z = ex.lift = ex.hover = ex.hoverGoal = 0;
       ex.holder.scale.setScalar(1);
@@ -1938,22 +1940,28 @@ function openedOuter(ex) {
   return ex.built.opened;
 }
 
+// Camera distance for the whole print in view.
+// The camera is placed for the largest size and stays there whatever size is chosen,
+// so changing size changes how big the print looks on the wall (60 × 90 is twice
+// the 30 × 45 on each side, four times the area).
+// Phones: the screen is small, so the print chosen fills the free area instead (tape included),
+// whatever its size; the two sizes then differ only in the size line of the sheet.
+function fullDist(ex, vp, t) {
+  const phone = COARSE || isNarrow();
+  const fill = phone ? 0.94 : 0.8;
+  const { w: refW, h: refH } = phone ? openedOuter(ex) : largestOuter(ex);
+  return Math.max(
+    refH / (2 * t * vp.hFrac * fill),
+    refW / (2 * t * camera.aspect * vp.wFrac * fill),
+  ) + ex.built.depth;
+}
+
 function fullGoal(i) {
   const { ex, n, right, centre } = exhibitFrame(i);
   const vp = viewport();
   const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  // The camera is placed for the largest size and stays there whatever size is chosen,
-  // so changing size changes how big the print looks on the wall (60 × 90 is twice
-  // the 30 × 45 on each side, four times the area).
-  // Phones: the screen is small, so the print chosen fills the free area instead (tape included),
-  // whatever its size; the two sizes then differ only in the size line of the sheet.
-  const phone = COARSE || isNarrow();
-  const fill = phone ? 0.94 : 0.8;
-  const { w: refW, h: refH } = phone ? openedOuter(ex) : largestOuter(ex);
-  const dist = Math.max(
-    refH / (2 * t * vp.hFrac * fill),
-    refW / (2 * t * camera.aspect * vp.wFrac * fill),
-  ) + ex.built.depth;
+  const dist = fullDist(ex, vp, t);
+  if (state.pinch.scale > 1) { pinchGoal(); return; }
   if (state.zoom) { zoomGoal(ex, n, right, t, dist, vp); return; }
   goalLook.copy(centre);
   goalPos.copy(centre).addScaledVector(n, dist);
@@ -1975,6 +1983,50 @@ function zoomGoal(ex, n, right, t, fullDist, vp) {
     .addScaledVector(UP, -along(zoomAt.y, h, hh));
   goalLook.copy(at);
   goalPos.copy(at).addScaledVector(n, dz);
+}
+
+// Phones: pinch to zoom. state.pinch.scale is 1 for the whole print (fullGoal) and larger closer in;
+// x, y is the point the middle of the free view area looks at, in metres across and up the print
+// from its centre.
+state.pinch = { scale: 1, x: 0, y: 0 };
+// Fingers on the open print (see "Phones: pinch, drag and swipe" below). live: last time they moved it.
+const gest = { pts: new Map(), ref: null, x0: 0, y0: 0, multi: false, live: -1e9 };
+function pinchFrame() {
+  const { ex, n, right, centre } = exhibitFrame(state.focused);
+  const vp = viewport();
+  const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const photo = ex.built.photo;
+  const off = photo.getWorldPosition(new THREE.Vector3()).sub(centre);
+  const size = photo.getWorldScale(new THREE.Vector3());
+  const along = off.dot(n);                              // the image's surface, in front of the centre
+  const d1 = fullDist(ex, vp, t) - along;                // camera to image at scale 1
+  // Closest: one pixel of the image over two pixels of the screen.
+  const texW = ex.photoMat.emissiveMap?.image?.width || 2000;
+  const near = Math.max(0.08, (size.x * view.h) / (2 * t * texW) / 2);
+  return {
+    n, right, centre, vp, t, along, d1, maxScale: Math.max(2.5, d1 / near),
+    cx: off.dot(right), cy: off.dot(UP), w: size.x, h: size.y,
+    sx: view.w / 2 - vp.px, sy: view.h / 2 - vp.py,      // the screen point the view centres on
+  };
+}
+const metresPerPx = (f, scale) => (2 * (f.d1 / scale) * f.t) / view.h;
+// While the image is smaller than the view it stays where it is; larger, it can be dragged up to its
+// edges and no further.
+function clampPinch(f) {
+  const P = state.pinch;
+  P.scale = THREE.MathUtils.clamp(P.scale, 1, f.maxScale);
+  const d = f.d1 / P.scale;
+  const fit = (v, c, half, size) => (half >= size / 2
+    ? THREE.MathUtils.clamp(0, c - (half - size / 2), c + (half - size / 2))
+    : THREE.MathUtils.clamp(v, c - (size / 2 - half), c + (size / 2 - half)));
+  P.x = fit(P.x, f.cx, d * f.t * camera.aspect * f.vp.wFrac, f.w);
+  P.y = fit(P.y, f.cy, d * f.t * f.vp.hFrac, f.h);
+}
+function pinchGoal() {
+  const f = pinchFrame(); const P = state.pinch;
+  clampPinch(f);
+  goalLook.copy(f.centre).addScaledVector(f.right, P.x).addScaledVector(UP, P.y);
+  goalPos.copy(goalLook).addScaledVector(f.n, f.along + f.d1 / P.scale);
 }
 
 function detailGoal(i) {
@@ -2046,6 +2098,8 @@ function scrollToPrint(i, smooth = !reduceMotion) {
 }
 
 addEventListener('pointermove', (e) => {
+  // Mouse only: on touch screens the view follows the swipe and pinch gestures, not the finger.
+  if (e.pointerType === 'touch') return;
   pointer.set((e.clientX / innerWidth) * 2 - 1, (e.clientY / innerHeight) * 2 - 1);
 });
 
@@ -2103,7 +2157,9 @@ function frame() {
   computeGoal();
   updateLens(dt);
 
-  const k = reduceMotion ? 1 : 1 - Math.exp(-dt * (state.focused === null ? 5 : 3.4));
+  // Pinching and dragging the open print: the camera keeps up with the fingers.
+  const rate = state.focused === null ? 5 : (performance.now() - gest.live < 400 ? 24 : 3.4);
+  const k = reduceMotion ? 1 : 1 - Math.exp(-dt * rate);
   camPos.lerp(goalPos, k);
   camLook.lerp(goalLook, k);
   camera.position.copy(camPos);
@@ -2183,6 +2239,7 @@ canvas.addEventListener('pointermove', (e) => {
 });
 canvas.addEventListener('pointerleave', () => clearHover());
 canvas.addEventListener('click', (e) => {
+  if (performance.now() - swipe.ended < 500) return;   // the end of a sideways swipe is not a tap
   const i = pick(e);
   if (i !== null) openPrint(i);
 });
@@ -2222,6 +2279,62 @@ walk.addEventListener('click', (e) => {
   openPrint(Number(a.dataset.i));
 });
 
+/* ---------- Touch: swipe left and right to walk ---------- */
+// Up and down is the page's own scrolling. Sideways swipes (CSS touch-action: pan-y on .gallery leaves
+// them to the page) walk too: the view follows the finger, then settles on the next or previous print.
+// The first few pixels of movement decide which of the two a gesture is, so they never mix.
+// The corridor runs to the viewer's left, so the next print comes in from the left: dragging to the
+// right walks forward (as ArrowLeft does), dragging to the left walks back.
+const swipe = { on: false, dir: null, x0: 0, y0: 0, s0: 0, x: 0, t: 0, v: 0, ended: -1e9 };
+const swipePx = () => Math.max(160, view.w * 0.45);     // finger travel for one print
+function settleSwipe() {
+  const moved = (swipe.x - swipe.x0) / swipePx();
+  const flick = Math.abs(swipe.v) > 0.35 ? Math.sign(swipe.v) : 0;   // px per ms
+  const d = flick || (Math.abs(moved) > 0.18 ? Math.sign(moved) : 0);
+  const from = swipe.s0;
+  let to;
+  if (!d) to = state.scrollS < S_MIN / 2 ? S_MIN : Math.round(THREE.MathUtils.clamp(state.scrollS, 0, S_MAX));
+  else if (from < S_MIN / 2) to = d > 0 ? 0 : S_MIN;                  // from the landing view
+  else {
+    const i = Math.round(from) + d;
+    to = i < 0 ? S_MIN : Math.min(S_MAX, i);
+  }
+  scrollToPrint(to);
+}
+const galleryEl = $('.gallery');
+galleryEl.addEventListener('touchstart', (e) => {
+  if (swipe.on && swipe.dir === 'x') settleSwipe();
+  swipe.on = false;
+  if (e.touches.length !== 1 || state.focused !== null || state.mode !== 'gallery' || e.target.closest('button, a')) return;
+  const t = e.touches[0];
+  Object.assign(swipe, { on: true, dir: null, x0: t.clientX, y0: t.clientY, s0: state.scrollS, x: t.clientX, t: performance.now(), v: 0 });
+}, { passive: true });
+galleryEl.addEventListener('touchmove', (e) => {
+  if (!swipe.on || e.touches.length !== 1) return;
+  const t = e.touches[0];
+  const dx = t.clientX - swipe.x0; const dy = t.clientY - swipe.y0;
+  if (!swipe.dir) {
+    if (Math.hypot(dx, dy) < 10) return;
+    swipe.dir = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+  }
+  if (swipe.dir !== 'x') return;
+  const now = performance.now();
+  if (now > swipe.t) swipe.v = 0.6 * swipe.v + 0.4 * ((t.clientX - swipe.x) / (now - swipe.t));
+  swipe.x = t.clientX; swipe.t = now;
+  const s = THREE.MathUtils.clamp(swipe.s0 + dx / swipePx(), S_MIN, S_MAX);
+  scrollTo({ top: (s - S_MIN) * pxPerPrint(), behavior: 'instant' });
+}, { passive: true });
+const endSwipe = () => {
+  if (!swipe.on) return;
+  swipe.on = false;
+  if (swipe.dir !== 'x') return;
+  if (performance.now() - swipe.t > 120) swipe.v = 0;   // held still before letting go: no flick
+  swipe.ended = performance.now();
+  settleSwipe();
+};
+galleryEl.addEventListener('touchend', endSwipe, { passive: true });
+galleryEl.addEventListener('touchcancel', endSwipe, { passive: true });
+
 addEventListener('keydown', (e) => {
   if (state.focused !== null || state.mode === 'grid' || document.querySelector('dialog[open]')) return;
   if (e.target.closest('input, textarea, select, .mode')) return;
@@ -2252,7 +2365,7 @@ let opener = null;
 
 function openPrint(i) {
   const p = PRINTS[i];
-  opener = document.activeElement;
+  if (!panel.open) opener = document.activeElement;   // not when swiping from one print to the next
   clearHover();
   state.focused = i;
   setPreview('full');
@@ -2279,7 +2392,7 @@ function setPreview(mode) {
     b.tabIndex = b.dataset.preview === mode ? 0 : -1;
   });
   state.preview = mode;
-  if (state.zoom) setZoom(false);
+  setZoom(false);
 }
 previewBtns.forEach((b) => b.addEventListener('click', () => setPreview(b.dataset.preview)));
 $('.views', panel).addEventListener('keydown', (e) => {
@@ -2296,8 +2409,9 @@ $('.views', panel).addEventListener('keydown', (e) => {
 state.zoom = false;
 const zoomAt = { x: 0.5, y: 0.5 };      // pointer position over the free view area beside the panel, 0..1
 
+const stage = $('.panel__stage', panel);   // touch screens: the 3D view around the sheet
 function onBackdrop(e) {
-  if (e.target !== panel) return false;
+  if (e.target !== panel && e.target !== stage) return false;
   const r = panel.getBoundingClientRect();
   return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
 }
@@ -2317,6 +2431,7 @@ function overOpenPrint(e) {
 }
 function setZoom(on) {
   state.zoom = on;
+  if (!on) Object.assign(state.pinch, { scale: 1, x: 0, y: 0 });
   panel.classList.toggle('is-zoomed', on);
   panel.classList.remove('is-loupe');
 }
@@ -2349,24 +2464,144 @@ panel.addEventListener('close', () => {
   document.title = HOME_META.title;
   if (opener && document.contains(opener)) opener.focus();
 });
-// The logo beside "back to the exhibition" goes home, like the one in the top bar: it closes the
-// print and returns to the landing view.
-$('.panel__brand', panel).addEventListener('click', (e) => {
-  e.preventDefault();
-  // After the panel's own close handler, which returns to the print that was open.
-  panel.addEventListener('close', () => {
-    if (state.mode === 'gallery') { scrollToPrint(S_MIN, false); state.scrollS = S_MIN; }
-  }, { once: true });
-  panel.close();
-});
 // A click outside the panel (on the 3D view): on the print, zoom in; while zoomed, zoom back out;
-// anywhere else, close the panel.
+// anywhere else, close the panel. (Touch screens: see below.)
 panel.addEventListener('click', (e) => {
   if (!onBackdrop(e)) return;
   if (state.zoom) { setZoom(false); return; }
   if (overOpenPrint(e)) { trackZoomPointer(e); setZoom(true); return; }
   panel.close();
 });
+
+/* ---------- Phones: pinch, drag and swipe on the open print ---------- */
+// Touches that start on the 3D view around the sheet (.panel__stage) are handled here; the
+// sheet itself scrolls as usual. Two fingers zoom in and out about the point between them; one finger
+// drags the zoomed print to look around. At normal size a sideways swipe opens the next or previous
+// print (dragging right goes forward, as in the gallery). A tap on the black around the print closes
+// it, as a click does; a tap on the print does nothing (no zoom on a tap).
+const WALK_ORDER = SLOTS.flat();
+function stepPrint(d) {
+  const k = WALK_ORDER.indexOf(state.focused) + d;
+  if (k >= 0 && k < WALK_ORDER.length) openPrint(WALK_ORDER[k]);
+}
+const outsideSheet = (t) => {
+  const r = panel.getBoundingClientRect();
+  return t.clientX < r.left || t.clientX > r.right || t.clientY < r.top || t.clientY > r.bottom;
+};
+const fingers = () => {
+  const [a, b = a] = gest.pts.values();
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
+};
+// Fingers added or lifted: measure the gesture again from where they are now.
+function regrip() {
+  if (!gest.pts.size || state.preview !== 'full') return;
+  const f = pinchFrame(); const P = state.pinch; const m = fingers(); const k = metresPerPx(f, P.scale);
+  gest.ref = { scale: P.scale, d: m.d, x: P.x + (m.x - f.sx) * k, y: P.y - (m.y - f.sy) * k };
+}
+// The point of the print first under the fingers stays under them.
+function followFingers() {
+  const f = pinchFrame(); const P = state.pinch; const m = fingers(); const r = gest.ref;
+  if (gest.pts.size > 1 && r.d > 0) P.scale = THREE.MathUtils.clamp(r.scale * (m.d / r.d), 1, f.maxScale);
+  const k = metresPerPx(f, P.scale);
+  P.x = r.x - (m.x - f.sx) * k; P.y = r.y + (m.y - f.sy) * k;
+  clampPinch(f);
+  gest.live = performance.now();
+  invalidate();
+}
+panel.addEventListener('touchstart', (e) => {
+  if (state.focused === null) return;
+  let ours = false;
+  for (const t of e.changedTouches) {
+    if ((t.target !== panel && t.target !== stage) || !outsideSheet(t)) continue;
+    if (!gest.pts.size) Object.assign(gest, { x0: t.clientX, y0: t.clientY, multi: false });
+    gest.pts.set(t.identifier, { x: t.clientX, y: t.clientY });
+    ours = true;
+  }
+  if (!ours) return;
+  e.preventDefault();          // these fingers are ours: no page zoom, scrolling or click
+  if (gest.pts.size > 1) gest.multi = true;
+  regrip();
+}, { passive: false });
+panel.addEventListener('touchmove', (e) => {
+  let ours = false;
+  for (const t of e.changedTouches) {
+    const p = gest.pts.get(t.identifier);
+    if (p) { p.x = t.clientX; p.y = t.clientY; ours = true; }
+  }
+  if (!ours) return;
+  e.preventDefault();
+  if (state.preview === 'full' && gest.ref && (gest.pts.size > 1 || state.pinch.scale > 1)) followFingers();
+}, { passive: false });
+function liftFingers(e) {
+  let last = null;
+  // Where the fingers left the screen counts as their last move.
+  for (const t of e.changedTouches) {
+    const p = gest.pts.get(t.identifier);
+    if (p && (p.x !== t.clientX || p.y !== t.clientY)) { p.x = t.clientX; p.y = t.clientY; last = t; }
+  }
+  if (last && e.type === 'touchend' && state.preview === 'full' && gest.ref && (gest.pts.size > 1 || state.pinch.scale > 1)) followFingers();
+  last = null;
+  for (const t of e.changedTouches) if (gest.pts.delete(t.identifier)) last = t;
+  if (!last) return;
+  if (e.cancelable) e.preventDefault();
+  if (gest.pts.size) { regrip(); return; }
+  if (e.type === 'touchcancel' || gest.multi || state.pinch.scale > 1) return;
+  const dx = last.clientX - gest.x0; const dy = last.clientY - gest.y0;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) stepPrint(dx > 0 ? 1 : -1);
+  else if (Math.hypot(dx, dy) < 12 && !overOpenPrint(last)) panel.close();
+}
+panel.addEventListener('touchend', liftFingers, { passive: false });
+panel.addEventListener('touchcancel', liftFingers, { passive: false });
+// Safari's own pinch gesture events: not while the fingers are on the print.
+addEventListener('gesturestart', (e) => { if (gest.pts.size) e.preventDefault(); }, { passive: false });
+addEventListener('gesturechange', (e) => { if (gest.pts.size) e.preventDefault(); }, { passive: false });
+
+/* ---------- Home: the logo ---------- */
+// Every logo goes home: any open print, cart or page closes, and the gallery returns to the landing view.
+function goHome() {
+  const home = () => {
+    galleryScroll = 0;
+    if (state.mode !== 'gallery') setMode('gallery');
+    else { scrollToPrint(S_MIN, false); state.scrollS = S_MIN; }
+  };
+  const printOpen = panel.open;
+  // After the panel's own close handler, which returns to the print that was open.
+  if (printOpen) panel.addEventListener('close', home, { once: true });
+  $$('dialog[open]').forEach((d) => d.close());
+  if (!printOpen) home();
+}
+$$('.brand, .panel__brand, .home-logo').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); goHome(); }));
+
+// Phones and tablets: the logo stays at the top right on every screen, the open print, cart, about
+// and checkout included. Those are modal dialogs, which cover the top bar and make it inert, so a
+// second logo (.home-logo, the same size and place) goes into the dialog on top and is shown in the
+// top layer as a popover, above the dialog and unaffected by its scrolling or animation.
+const homeLogo = $('.home-logo');
+const canPop = typeof homeLogo.showPopover === 'function';
+const openOrder = [];
+function placeHomeLogo() {
+  const on = canPop && (COARSE || isNarrow());
+  document.documentElement.classList.toggle('has-home-logo', on);
+  if (!canPop) { homeLogo.hidden = true; return; }
+  const host = on ? openOrder[openOrder.length - 1] : undefined;
+  const shown = homeLogo.matches(':popover-open');
+  if (homeLogo.parentElement !== (host || document.body)) {
+    if (shown) homeLogo.hidePopover();
+    (host || document.body).append(homeLogo);
+    if (host) homeLogo.showPopover();
+  } else if (host && !shown) homeLogo.showPopover();
+  else if (!host && shown) homeLogo.hidePopover();
+}
+new MutationObserver(() => {
+  for (const d of $$('dialog')) {
+    const k = openOrder.indexOf(d);
+    if (d.open && k < 0) openOrder.push(d);
+    if (!d.open && k >= 0) openOrder.splice(k, 1);
+  }
+  placeHomeLogo();
+}).observe(document.body, { attributes: true, attributeFilter: ['open'], subtree: true });
+addEventListener('resize', placeHomeLogo);
+placeHomeLogo();
 
 function renderOptions(p) {
   const choice = state.choice[p.id];
@@ -2396,7 +2631,7 @@ function renderFinishes(p) {
 function updateTotal(p) {
   const { size, finish } = state.choice[p.id];
   totalOut.textContent = formatILS(priceOf(size, finish));
-  if (state.zoom) setZoom(false);
+  setZoom(false);
   if (state.focused !== null) {
     relayout(exhibits[state.focused]);
   }
