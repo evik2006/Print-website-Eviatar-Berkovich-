@@ -89,6 +89,7 @@ button { font: inherit; color: inherit; }
   position: fixed; inset: 6px calc(var(--gutter) - 8px) auto auto; margin: 0;
   display: block; padding: 8px; border: 0; background: none; overflow: visible; line-height: 0;
 }
+.home-logo:not(:popover-open) { display: none; }   /* only over a dialog; otherwise the top bar's logo */
 .home-logo img { width: auto; height: var(--logo-h); }
 .has-home-logo .panel__brand { display: none; }
 /* Headings beside it, not under it; the heading row stays put so scrolled text never runs under the logo */
@@ -180,13 +181,49 @@ body.is-grid .stage.is-hover { cursor: pointer; }
   position: absolute; inset: 0; display: grid; place-items: center; background: var(--bg);
   transition: opacity 0.8s var(--ease);
 }
-.loader span { width: 120px; height: 1px; background: var(--line); position: relative; overflow: hidden; }
-.loader span::after {
-  content: ""; position: absolute; inset: 0; background: var(--ink);
-  animation: load 1.2s var(--ease) infinite;
-}
-@keyframes load { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 .is-loaded .loader { opacity: 0; pointer-events: none; }
+
+/* Loading: the logo in the top bar fills from the bottom and empties until the gallery is ready, then
+   settles full and hands over to the logo image. Only transform and opacity move (the compositor's
+   work, nothing to redraw): the level is a box sliding up over the shape, and the shape inside it
+   slides down by the same amount so it stays put. */
+.brand { position: relative; }
+.brand img { transition: opacity 0.6s var(--ease); }
+body:not(.is-loaded) .brand img { opacity: 0; }
+.brand__load { position: absolute; inset: 8px; pointer-events: none; transition: opacity 0.6s var(--ease); }
+.brand__load svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: #445e7f; }   /* the logo's blue */
+.brand__load > svg { opacity: 0.16; }
+.brand__level { position: absolute; inset: 0; overflow: hidden; animation: logo-level 1.3s ease-in-out infinite alternate; }
+.brand__level svg { animation: logo-level-in 1.3s ease-in-out infinite alternate; }
+@keyframes logo-level { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes logo-level-in { from { transform: translateY(-100%); } to { transform: translateY(0); } }
+.is-loaded .brand__level, .is-loaded .brand__level svg { animation: none; }
+.is-loaded .brand__load { opacity: 0; }
+
+/* How to move on, until the first scroll or swipe: a mouse with a rolling wheel (computers), a
+   fingertip sliding up (touch screens). Small, in the logo's blue, at the bottom over the floor. */
+.hint {
+  position: absolute; left: 50%; bottom: calc(30px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  color: #445e7f; opacity: 0; pointer-events: none; transition: opacity 0.7s var(--ease);
+}
+.hint.is-on { opacity: 1; }
+.hint__mouse { display: block; position: relative; width: 24px; height: 38px; border: 2px solid currentColor; border-radius: 12px; }
+.hint__wheel {
+  position: absolute; left: 50%; top: 7px; width: 3px; height: 7px; margin-left: -1.5px; border-radius: 2px; background: currentColor;
+  animation: hint-wheel 1.8s ease-in-out infinite;
+}
+@keyframes hint-wheel { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } 70% { transform: translateY(10px); opacity: 0; } 100% { transform: translateY(10px); opacity: 0; } }
+.hint__swipe { display: none; position: relative; width: 20px; height: 52px; }
+.hint__swipe::before { content: ""; position: absolute; left: 50%; top: 4px; bottom: 4px; width: 2px; margin-left: -1px; border-radius: 1px; background: currentColor; opacity: 0.45; }
+.hint__finger {
+  position: absolute; left: 0; top: 0; width: 20px; height: 20px; border: 2px solid currentColor; border-radius: 50%; background: rgba(242, 241, 238, 0.8);
+  animation: hint-swipe 2s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+@keyframes hint-swipe { 0% { transform: translateY(32px); opacity: 0; } 15% { opacity: 1; } 65% { transform: translateY(0); opacity: 1; } 85%, 100% { transform: translateY(0); opacity: 0; } }
+@media (pointer: coarse) {
+  .hint__mouse { display: none; }
+  .hint__swipe { display: block; }
+}
 
 /* Soft scrim so the caption reads over the floor */
 .gallery::after {
@@ -518,6 +555,9 @@ details p a { color: var(--ink); text-underline-offset: 3px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  /* No moving loader or hint: the logo shows full, the hint stands still */
+  .brand__level, .brand__level svg, .hint__wheel, .hint__finger { animation: none !important; }
+  .hint__finger { transform: translateY(16px); }
 }
 
 

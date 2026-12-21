@@ -26,6 +26,11 @@
   <header class="topbar">
     <a class="brand" href="#" aria-label="אביתר ברקוביץ׳ — הדפסים, דף הבית">
       <img src="/assets/logo-mark.png?v=2" alt="" width="172" height="240">
+      <!-- Loading: the logo's shape (inline, so it shows at once) fills and empties until the gallery is ready -->
+      <span class="brand__load" aria-hidden="true">
+        <svg viewBox="0 0 172 240"><path id="logo-shape" d="M167 237.1 140 237 136.8 236 136.2 231 138.9 227 140.1 222 139.5 205 136.7 192 125.5 160 118.6 148 103.1 129 87 113.6 81.8 107 61 86.6 51 70.3 45.2 55 42 52.2 38.5 54 36.5 62 32.8 69 32.5 78 31.5 80 31.5 99 33.6 110 36.5 117 41 122.5 47 126.4 54 127.5 58 129.5 75 129.5 81 126.6 85 127.4 92 126.5 95.5 130 98.3 136 101.5 149 104.5 155 107.5 171 110.4 175 111.5 179 122.5 200 123.5 205 127.5 212 130.5 223 130.5 228 133.5 234 129 236.5 125 237 53 236.8 44 228.1 31.9 210 21 190.7 17.6 182 15 179 12.6 170 8.7 163 4.4 141 2 113.1 1.9 94 4.8 67 8.1 54 18.5 31 22.4 20 22.3 15 20.5 9 21.2 5 23 3.5 28 1.7 40 1.7 60 3.5 61.5 5 61.5 8 59.5 14 59.5 24 61.8 32 66.5 41 76.4 52 79.5 57 86 62.5 90 64.5 105 64.5 115 58.1 116.2 55 114.9 52 112 49.9 103 52.6 98 53.2 92 53 87.9 51 87 48 88.1 38 87.4 27 84.6 18 77.6 9 77.4 5 79 2.7 82 1.5 104 2.5 106 1.7 124 0.5 125 1.5 127 1.5 132 6.5 136 8.5 149.5 22 153.5 32 153.5 38 151.5 52 149.3 57 141 68.4 118 85.3 112 88.2 110.5 91 118.6 103 143.5 133 154.5 151 160.5 164 163.5 180 167.5 190 168.5 199 168.6 229 169.5 230 169.5 235 170.4 236 167 237.1Z"/></svg>
+        <span class="brand__level"><svg viewBox="0 0 172 240"><use href="#logo-shape"/></svg></span>
+      </span>
     </a>
     <div class="mode" role="radiogroup" aria-label="מצב תצוגה">
       <button type="button" role="radio" data-mode="gallery" aria-checked="true">גלריה</button>
@@ -45,7 +50,12 @@
       <h1 class="visually-hidden">הדפסים מאת אביתר ברקוביץ׳</h1>
       <canvas class="stage" aria-hidden="true"></canvas>
       <div class="veil" aria-hidden="true"></div>
-      <div class="loader" aria-hidden="true"><span></span></div>
+      <div class="loader" aria-hidden="true"></div>
+      <!-- How to move on: shown once the gallery is ready, until the first scroll or swipe (main.js) -->
+      <div class="hint" aria-hidden="true">
+        <span class="hint__mouse"><span class="hint__wheel"></span></span>
+        <span class="hint__swipe"><span class="hint__finger"></span></span>
+      </div>
 
       <div class="caption is-hidden" aria-live="polite">
         <h2 class="caption__title" lang="en"></h2>

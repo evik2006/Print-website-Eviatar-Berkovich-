@@ -813,9 +813,36 @@ function loadFullPhoto(ex) {
 let loadedCount = 0;
 function markLoaded() {
   loadedCount += 1;
-  if (loadedCount >= Math.min(2, PRINTS.length)) document.body.classList.add('is-loaded');
+  if (loadedCount >= Math.min(2, PRINTS.length)) galleryReady();
 }
-setTimeout(() => document.body.classList.add('is-loaded'), 5000);
+setTimeout(() => galleryReady(), 5000);
+function galleryReady() {
+  if (document.body.classList.contains('is-loaded')) return;
+  document.body.classList.add('is-loaded');
+  setTimeout(showHint, 900);   // once the loading screen has faded
+}
+
+/* ---------- How to move on: a hint until the first scroll or swipe (styles.css .hint) ---------- */
+// Shown only on the opening view of the gallery, once it is ready; gone for good after the first
+// scroll, swipe, wheel or key that moves, or once the visitor opens a print or the grid.
+const hint = $('.hint');
+let hintDone = false;
+function showHint() {
+  if (hintDone) return;
+  if (state.focused !== null || state.mode !== 'gallery' || state.scrollS > S_MIN + 0.01) { endHint(); return; }
+  hint.classList.add('is-on');
+}
+function endHint() {
+  if (hintDone) return;
+  hintDone = true;
+  hint.classList.remove('is-on');
+  setTimeout(() => hint.remove(), 800);
+  removeEventListener('wheel', endHint); removeEventListener('touchmove', endHint); removeEventListener('keydown', hintKey);
+}
+const hintKey = (e) => { if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'PageDown', 'PageUp', ' ', 'End', 'Home'].includes(e.key)) endHint(); };
+addEventListener('wheel', endHint, { passive: true });
+addEventListener('touchmove', endHint, { passive: true });
+addEventListener('keydown', hintKey);
 
 /* ---------- Light: sunny windows for the space, a lamp for the print in front ---------- */
 
@@ -1795,6 +1822,7 @@ const modeBtns = $$('[data-mode]');
 let galleryScroll = 0;
 function setMode(mode) {
   if (mode === state.mode) return;
+  endHint();
   modeBtns.forEach((b) => {
     b.setAttribute('aria-checked', String(b.dataset.mode === mode));
     b.tabIndex = b.dataset.mode === mode ? 0 : -1;
@@ -2091,7 +2119,10 @@ resize();
 function readScroll() {
   state.scrollS = THREE.MathUtils.clamp(S_MIN + scrollY / pxPerPrint(), S_MIN, S_MAX);
 }
-addEventListener('scroll', () => { if (state.focused === null && state.mode === 'gallery') readScroll(); }, { passive: true });
+addEventListener('scroll', () => {
+  if (state.focused === null && state.mode === 'gallery') readScroll();
+  if (!hintDone && scrollY > 4) endHint();
+}, { passive: true });
 
 function scrollToPrint(i, smooth = !reduceMotion) {
   scrollTo({ top: (i - S_MIN) * pxPerPrint(), behavior: smooth ? 'smooth' : 'instant' });
@@ -2364,6 +2395,7 @@ let opener = null;
 
 
 function openPrint(i) {
+  endHint();
   const p = PRINTS[i];
   if (!panel.open) opener = document.activeElement;   // not when swiping from one print to the next
   clearHover();
