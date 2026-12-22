@@ -113,7 +113,6 @@ const store = () => ({
   email: SHOP.contactEmail, telephone: SHOP.contactPhone,
   founder: { '@id': PERSON_ID },
   areaServed: { '@type': 'Country', name: 'IL' },
-  currenciesAccepted: SHOP.currency,
   hasMerchantReturnPolicy: returns(),
   sameAs: [SHOP.portfolioUrl, INSTAGRAM],
 });
