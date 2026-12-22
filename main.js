@@ -115,6 +115,10 @@ scene.add(new THREE.HemisphereLight('#fff3df', '#8c7f70', 0.85));
 /* Procedural textures                                                 */
 /* ------------------------------------------------------------------ */
 
+// Building the scene's textures is heavy: between the big ones the page lets the browser draw a frame
+// (the loading animation keeps moving; on Safari it is drawn on the page itself).
+const pause = () => new Promise((r) => setTimeout(r, 0));
+
 function canvasOf(w, h, draw) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -402,7 +406,7 @@ const FRAME_MATS = {
 const corridor = new THREE.Group();
 scene.add(corridor);
 const WALL_TEX = {};   // the print wall's concrete maps, reused by the vinyl title
-buildCorridor();
+await buildCorridor();
 
 // A strip of curved wall centred on angle 0 (rotate it into place), for washes and shadows.
 function wallPatch(r, width, height, mat) {
@@ -425,10 +429,12 @@ function radialRing(r0, r1, mat, y = 0.002) {
   return m;
 }
 
-function buildCorridor() {
-  const concreteWall = (r, seed, side) => {
+async function buildCorridor() {
+  const concreteWall = async (r, seed, side) => {
     const reps = Math.round((2 * Math.PI * r) / CONCRETE_SPAN);
+    await pause();
     const map = tex(concreteCanvas(seed), { repeat: [reps, 1] });
+    await pause();
     const bumpMap = tex(concreteCanvas(seed, true), { color: false, repeat: [reps, 1] });
     const wall = new THREE.Mesh(
       new THREE.CylinderGeometry(r, r, ROOM_H, 360, 1, true),
@@ -439,8 +445,9 @@ function buildCorridor() {
     corridor.add(wall);
     return { map, bumpMap, reps };
   };
-  WALL_TEX.outer = concreteWall(R_OUT, 31, THREE.BackSide);
-  concreteWall(R_IN, 57, THREE.FrontSide);
+  WALL_TEX.outer = await concreteWall(R_OUT, 31, THREE.BackSide);
+  await concreteWall(R_IN, 57, THREE.FrontSide);
+  await pause();
 
   const fTex = tex(floorCanvas, { repeat: [R_OUT * 2 / 2.4, R_OUT * 2 / 2.4] });
   const fRough = tex(floorRough, { color: false, repeat: [R_OUT * 2 / 5, R_OUT * 2 / 5] });
@@ -819,29 +826,71 @@ setTimeout(() => galleryReady(), 5000);
 function galleryReady() {
   if (document.body.classList.contains('is-loaded')) return;
   document.body.classList.add('is-loaded');
-  setTimeout(showHint, 900);   // once the loading screen has faded
+  reveal();
 }
 
-/* ---------- How to move on: a hint until the first scroll or swipe (styles.css .hint) ---------- */
-// Shown only on the opening view of the gallery, once it is ready; gone for good after the first
-// scroll, swipe, wheel or key that moves, or once the visitor opens a print or the grid.
-const hint = $('.hint');
+/* ---------- Loading screen out (styles.css .loader, film loader in index.html) ---------- */
+// The film logo finishes developing and settles sharp, then glides and shrinks onto the top bar's
+// logo while the loading screen fades and the gallery settles in; the logo image takes over where it
+// lands. Opened straight on a print, with reduced motion, or if the film could not be drawn: a fade.
+const loaderEl = $('.loader');
+function reveal() {
+  const film = window.__loader;
+  const settled = () => { document.body.classList.add('is-revealed'); setTimeout(showHint, 250); };
+  const gone = () => { loaderEl.remove(); film?.stop(); };
+  loaderEl.style.pointerEvents = 'none';   // the gallery is ready: it takes scrolls and taps from now on
+  if (reduceMotion || state.focused !== null || !film || loaderEl.classList.contains('is-still') || !loaderEl.animate) {
+    settled();
+    loaderEl.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reduceMotion ? 250 : 700, easing: 'ease-out', fill: 'forwards' }).finished.then(gone);
+    return;
+  }
+  film.finish().then(() => {
+    const logo = $('.loader__logo', loaderEl);
+    const a = logo.getBoundingClientRect(), b = $('.brand img').getBoundingClientRect();
+    const glide = logo.animate([{ transform: 'none' }, { transform: `translate(${b.left - a.left}px, ${b.top - a.top}px) scale(${b.height / a.height})` }],
+      { duration: 1500, easing: 'cubic-bezier(0.65, 0, 0.3, 1)', fill: 'forwards' });
+    $('.loader__bg', loaderEl).animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1300, delay: 250, easing: 'cubic-bezier(0.45, 0, 0.25, 1)', fill: 'forwards' });
+    canvas.animate([{ transform: 'scale(1.04)' }, { transform: 'none' }], { duration: 2000, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' });
+    glide.finished.then(() => {
+      settled();
+      logo.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, delay: 100, fill: 'forwards' }).finished.then(gone);
+    });
+  });
+}
+
+/* ---------- How to move on (styles.css .intro) ---------- */
+// Over the opening view once the gallery has landed: "scroll to continue" with a finger showing the
+// way. Gone for good after the first scroll, swipe, wheel, key that moves, click or tap, or once the
+// visitor opens a print or the grid; never shown when the page opens on a print.
+const intro = $('.intro');
 let hintDone = false;
 function showHint() {
   if (hintDone) return;
   if (state.focused !== null || state.mode !== 'gallery' || state.scrollS > S_MIN + 0.01) { endHint(); return; }
-  hint.classList.add('is-on');
+  intro.classList.add('is-on');
 }
 function endHint() {
   if (hintDone) return;
   hintDone = true;
-  hint.classList.remove('is-on');
-  setTimeout(() => hint.remove(), 800);
-  removeEventListener('wheel', endHint); removeEventListener('touchmove', endHint); removeEventListener('keydown', hintKey);
+  intro.classList.remove('is-on');
+  setTimeout(() => intro.remove(), 1000);
+  removeEventListener('wheel', endHint); removeEventListener('touchmove', endHint);
+  removeEventListener('keydown', hintKey);
 }
-const hintKey = (e) => { if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'PageDown', 'PageUp', ' ', 'End', 'Home'].includes(e.key)) endHint(); };
+const hintKey = (e) => { if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'PageDown', 'PageUp', ' ', 'End', 'Home', 'Enter', 'Escape'].includes(e.key)) endHint(); };
 addEventListener('wheel', endHint, { passive: true });
 addEventListener('touchmove', endHint, { passive: true });
+// A click or tap while it shows only dismisses it: the click that follows is dropped, so nothing
+// underneath opens; a swipe or drag that starts the same way still moves the gallery.
+addEventListener('pointerdown', () => {
+  if (hintDone) return;
+  const shown = intro.classList.contains('is-on');
+  endHint();
+  if (!shown) return;
+  const drop = (e) => { e.preventDefault(); e.stopPropagation(); };
+  addEventListener('click', drop, { capture: true, once: true });
+  setTimeout(() => removeEventListener('click', drop, true), 800);
+}, true);
 addEventListener('keydown', hintKey);
 
 /* ---------- Light: sunny windows for the space, a lamp for the print in front ---------- */
@@ -1199,6 +1248,8 @@ const SUN_DIR = new THREE.Vector3(
 }
 
 /* ---------- Furnishings ---------- */
+
+await pause();
 
 const FURN = {
   walnut: new THREE.MeshStandardMaterial({ map: tex(oakV), color: '#7a5236', roughness: 0.5 }),
@@ -1628,6 +1679,7 @@ function makeFloorLamp() {
   const fits = (i) => i >= -0.5 && i <= S_MAX + 0.5;
 
   // Lounge under a window: sofa with its back to the glass, Persian rug, small lamp at the end.
+  await pause();
   if (fits(1)) {
     place(makeRug('persian', 2.9, 2.0, 13), tW(1), R_IN + 1.25, true);
     place(makeSofa(), tW(1), R_IN + 0.5, true, 0, 'sofa');
@@ -1636,6 +1688,7 @@ function makeFloorLamp() {
   // Low plant groups between the windows, kept shallow so leaves stay off the walking line.
   for (const [i, seed] of [[2, 202], [5, 303], [7, 404]]) {
     if (!fits(i + 0.5)) continue;
+    await pause();
     const g = makePlantCluster(seed, false);
     g.scale.set(1, 1, 0.6);
     place(g, between(i), R_IN + 0.4, true, 0, `plants ${i}`);

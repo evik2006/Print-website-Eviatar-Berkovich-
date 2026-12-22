@@ -177,53 +177,81 @@ body.is-grid .stage.is-hover { cursor: pointer; }
 .veil { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.22s var(--ease); }
 .veil.is-on { opacity: 1; }
 
-.loader {
-  position: absolute; inset: 0; display: grid; place-items: center; background: var(--bg);
-  transition: opacity 0.8s var(--ease);
+/* Loading screen: the big logo in the middle, drawn by the film loader in index.html (only the logo's
+   shape, black like a negative, developing into its blue, with grain, a soft gooey blob drifting
+   through it, slight flicker and gate weave). When the gallery is ready it settles sharp and glides,
+   shrinking, into the logo's place in the top bar while the gallery fades in (main.js reveal). Before
+   the first frame, with reduced motion, or where the browser cannot draw it: the logo's shape, still. */
+.loader { position: fixed; inset: 0; z-index: 40; --h: clamp(120px, min(38vh, 52vw), 330px); }
+.loader__bg { position: absolute; inset: 0; background: radial-gradient(120% 90% at 50% 46%, #f8f7f4, var(--bg) 55%, #e8e6e1); }
+.loader__logo {
+  position: absolute; left: calc(50% - var(--h) * 86 / 240); top: calc(50% - var(--h) / 2);
+  width: calc(var(--h) * 172 / 240); height: var(--h); transform-origin: 0 0;
 }
-.is-loaded .loader { opacity: 0; pointer-events: none; }
-
-/* Loading: the logo in the top bar fills from the bottom and empties until the gallery is ready, then
-   settles full and hands over to the logo image. Only transform and opacity move (the compositor's
-   work, nothing to redraw): the level is a box sliding up over the shape, and the shape inside it
-   slides down by the same amount so it stays put. */
+.loader__ghost { position: absolute; inset: 0; width: 100%; height: 100%; fill: #445e7f; opacity: 0.12; transition: opacity 0.6s var(--ease); }
+.loader__film {
+  position: absolute; left: calc(50% - var(--h) * 0.55); top: calc(var(--h) * -0.2);
+  width: calc(var(--h) * 1.1); height: calc(var(--h) * 1.4); opacity: 0; transition: opacity 0.5s var(--ease);
+}
+.loader.is-film .loader__film { opacity: 1; }
+.loader.is-film .loader__ghost { opacity: 0; }
+.loader.is-still .loader__ghost { opacity: 1; animation: loader-breathe 2.6s ease-in-out infinite alternate; }
+@keyframes loader-breathe { from { opacity: 0.55; } to { opacity: 1; } }
+/* The top bar's logo appears once the loading logo has landed on it */
 .brand { position: relative; }
-.brand img { transition: opacity 0.6s var(--ease); }
-body:not(.is-loaded) .brand img { opacity: 0; }
-.brand__load { position: absolute; inset: 8px; pointer-events: none; transition: opacity 0.6s var(--ease); }
-.brand__load svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: #445e7f; }   /* the logo's blue */
-.brand__load > svg { opacity: 0.16; }
-.brand__level { position: absolute; inset: 0; overflow: hidden; animation: logo-level 1.3s ease-in-out infinite alternate; }
-.brand__level svg { animation: logo-level-in 1.3s ease-in-out infinite alternate; }
-@keyframes logo-level { from { transform: translateY(100%); } to { transform: translateY(0); } }
-@keyframes logo-level-in { from { transform: translateY(-100%); } to { transform: translateY(0); } }
-.is-loaded .brand__level, .is-loaded .brand__level svg { animation: none; }
-.is-loaded .brand__load { opacity: 0; }
+.brand img { transition: opacity 0.45s var(--ease); }
+body:not(.is-revealed) .brand img { opacity: 0; }
 
-/* How to move on, until the first scroll or swipe: a mouse with a rolling wheel (computers), a
-   fingertip sliding up (touch screens). Small, in the logo's blue, at the bottom over the floor. */
-.hint {
-  position: absolute; left: 50%; bottom: calc(30px + env(safe-area-inset-bottom)); transform: translateX(-50%);
-  color: #445e7f; opacity: 0; pointer-events: none; transition: opacity 0.7s var(--ease);
+/* How to move on, over the opening view until the first scroll, swipe, key or click: the screen
+   dimmed, a device outline in the middle with a white hand showing the move (a finger swiping up a
+   phone on touch screens, rolling a mouse wheel down on computers) and bold text under it. */
+.intro {
+  position: fixed; inset: 0; z-index: 35; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 30px;
+  background: rgba(16, 16, 16, 0.5); color: #fff; opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity 0.8s var(--ease), visibility 0s 0.8s;
 }
-.hint.is-on { opacity: 1; }
-.hint__mouse { display: block; position: relative; width: 24px; height: 38px; border: 2px solid currentColor; border-radius: 12px; }
-.hint__wheel {
-  position: absolute; left: 50%; top: 7px; width: 3px; height: 7px; margin-left: -1.5px; border-radius: 2px; background: currentColor;
-  animation: hint-wheel 1.8s ease-in-out infinite;
+.intro.is-on { opacity: 1; visibility: visible; transition: opacity 0.9s var(--ease); }
+/* scrolls and swipes go straight through to the gallery; a click only dismisses it (main.js) */
+.intro__stage { position: relative; width: 150px; height: 150px; opacity: 0; transform: translateY(10px); transition: opacity 0.6s var(--ease), transform 0.6s var(--ease); }
+.intro__text {
+  margin: 0; padding: 0 var(--gutter); font: 700 clamp(24px, 2.6vw, 32px)/1.2 var(--head); text-align: center; text-shadow: 0 1px 14px rgba(0, 0, 0, 0.3);
+  opacity: 0; transform: translateY(10px); transition: opacity 0.6s var(--ease), transform 0.6s var(--ease);
 }
-@keyframes hint-wheel { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } 70% { transform: translateY(10px); opacity: 0; } 100% { transform: translateY(10px); opacity: 0; } }
-.hint__swipe { display: none; position: relative; width: 20px; height: 52px; }
-.hint__swipe::before { content: ""; position: absolute; left: 50%; top: 4px; bottom: 4px; width: 2px; margin-left: -1px; border-radius: 1px; background: currentColor; opacity: 0.45; }
-.hint__finger {
-  position: absolute; left: 0; top: 0; width: 20px; height: 20px; border: 2px solid currentColor; border-radius: 50%; background: rgba(242, 241, 238, 0.8);
-  animation: hint-swipe 2s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+.intro.is-on .intro__stage { opacity: 1; transform: none; transition: opacity 1s var(--ease) 0.1s, transform 1.2s var(--ease) 0.1s; }
+.intro.is-on .intro__text { opacity: 1; transform: none; transition: opacity 1s var(--ease) 0.3s, transform 1.2s var(--ease) 0.3s; }
+.intro__device {
+  position: absolute; left: 50%; top: 50%; border: 2.5px solid rgba(255, 255, 255, 0.75); background: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 6px 30px rgba(0, 0, 0, 0.18);
 }
-@keyframes hint-swipe { 0% { transform: translateY(32px); opacity: 0; } 15% { opacity: 1; } 65% { transform: translateY(0); opacity: 1; } 85%, 100% { transform: translateY(0); opacity: 0; } }
+.intro__hand {
+  position: absolute; width: 52px; height: 68px; fill: #fff; overflow: visible;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.3));
+}
+.intro__say--swipe, .intro__device--phone { display: none; }
+/* Computers: a mouse, the finger rolling its wheel down */
+.intro__device--mouse { width: 62px; height: 96px; margin: -54px 0 0 -31px; border-radius: 31px; }
+.intro__wheel {
+  position: absolute; left: 50%; top: 14px; width: 5px; height: 16px; margin-left: -2.5px; border-radius: 3px; background: #fff;
+  animation: intro-wheel 1.9s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.intro__device--mouse ~ .intro__hand { left: 53px; top: 44px; transform-origin: 30% 10%; rotate: -14deg; animation: intro-roll 1.9s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+@keyframes intro-wheel { 0% { transform: none; opacity: 1; } 50% { transform: translateY(12px); opacity: 0; } 51% { transform: none; opacity: 0; } 80%, 100% { transform: none; opacity: 1; } }
+@keyframes intro-roll { 0%, 100% { transform: none; } 50% { transform: translateY(9px); } }
+/* Touch screens: a phone, the finger swiping up its screen while the pictures on it move up */
 @media (pointer: coarse) {
-  .hint__mouse { display: none; }
-  .hint__swipe { display: block; }
+  .intro__say--scroll, .intro__device--mouse { display: none; }
+  .intro__say--swipe, .intro__device--phone { display: block; }
+  .intro__device--phone ~ .intro__hand { left: 70px; top: 52px; rotate: -18deg; animation: intro-swipe 2.4s cubic-bezier(0.55, 0, 0.25, 1) infinite; }
 }
+.intro__device--phone { width: 70px; height: 132px; margin: -66px 0 0 -35px; border-radius: 16px; overflow: hidden; }
+.intro__device--phone::before { content: ""; position: absolute; z-index: 1; left: 50%; top: 6px; width: 20px; height: 5px; margin-left: -10px; border-radius: 3px; background: rgba(255, 255, 255, 0.75); }
+.intro__feed { position: absolute; left: 7px; right: 7px; top: 16px; animation: intro-feed 2.4s cubic-bezier(0.55, 0, 0.25, 1) infinite; }
+.intro__feed i { display: block; height: 62px; margin-bottom: 8px; border-radius: 5px; background: rgba(255, 255, 255, 0.32); }
+@keyframes intro-swipe {
+  0% { transform: translateY(30px); opacity: 0; } 14% { transform: translateY(30px); opacity: 1; }
+  62% { transform: translateY(-34px); opacity: 1; } 80%, 100% { transform: translateY(-34px); opacity: 0; }
+}
+@keyframes intro-feed { 0%, 14% { transform: none; } 62%, 100% { transform: translateY(-70px); } }
 
 /* Soft scrim so the caption reads over the floor */
 .gallery::after {
@@ -555,9 +583,11 @@ details p a { color: var(--ink); text-underline-offset: 3px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
-  /* No moving loader or hint: the logo shows full, the hint stands still */
-  .brand__level, .brand__level svg, .hint__wheel, .hint__finger { animation: none !important; }
-  .hint__finger { transform: translateY(16px); }
+  /* Nothing moves: the loading logo shows still, the hand stands mid-move */
+  .loader__ghost, .intro__wheel, .intro__hand, .intro__feed { animation: none !important; }
+  .loader.is-still .loader__ghost { opacity: 1; }
+  .intro__device--phone ~ .intro__hand { transform: translateY(-4px); }
+  .intro__feed { transform: translateY(-35px); }
 }
 
 

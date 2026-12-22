@@ -21,16 +21,179 @@
   </script>
 </head>
 <body>
+  <!-- Loading screen, first in the page so it shows at once: the logo's shape alone, black like a
+       negative, slowly developing into its blue, with grain and a slight flicker, while a soft gooey
+       blob drifts through it; then it glides into its place in the top bar (main.js). Drawn by the script below. -->
+  <div class="loader" aria-hidden="true">
+    <div class="loader__bg"></div>
+    <div class="loader__logo">
+      <svg class="loader__ghost" viewBox="0 0 172 240"><path id="loader-shape" d="M167 237.1 140 237 136.8 236 136.2 231 138.9 227 140.1 222 139.5 205 136.7 192 125.5 160 118.6 148 103.1 129 87 113.6 81.8 107 61 86.6 51 70.3 45.2 55 42 52.2 38.5 54 36.5 62 32.8 69 32.5 78 31.5 80 31.5 99 33.6 110 36.5 117 41 122.5 47 126.4 54 127.5 58 129.5 75 129.5 81 126.6 85 127.4 92 126.5 95.5 130 98.3 136 101.5 149 104.5 155 107.5 171 110.4 175 111.5 179 122.5 200 123.5 205 127.5 212 130.5 223 130.5 228 133.5 234 129 236.5 125 237 53 236.8 44 228.1 31.9 210 21 190.7 17.6 182 15 179 12.6 170 8.7 163 4.4 141 2 113.1 1.9 94 4.8 67 8.1 54 18.5 31 22.4 20 22.3 15 20.5 9 21.2 5 23 3.5 28 1.7 40 1.7 60 3.5 61.5 5 61.5 8 59.5 14 59.5 24 61.8 32 66.5 41 76.4 52 79.5 57 86 62.5 90 64.5 105 64.5 115 58.1 116.2 55 114.9 52 112 49.9 103 52.6 98 53.2 92 53 87.9 51 87 48 88.1 38 87.4 27 84.6 18 77.6 9 77.4 5 79 2.7 82 1.5 104 2.5 106 1.7 124 0.5 125 1.5 127 1.5 132 6.5 136 8.5 149.5 22 153.5 32 153.5 38 151.5 52 149.3 57 141 68.4 118 85.3 112 88.2 110.5 91 118.6 103 143.5 133 154.5 151 160.5 164 163.5 180 167.5 190 168.5 199 168.6 229 169.5 230 169.5 235 170.4 236 167 237.1Z"/></svg>
+      <canvas class="loader__film"></canvas>
+    </div>
+  </div>
+  <script id="loader-film" type="text/plain">
+// Runs in a worker when the browser can draw there (so the 3D scene loading on the page never makes
+// it stutter), otherwise on the page. Messages: init (canvas, logo path, logo box), finish (develop
+// fully, settle sharp, then answer 'done'), stop.
+var S = self, gl, U = {}, t0, fin = null, run = false, last = { dev: 0, goo: 0 }, now = function () { return performance.now() / 1000; };
+var raf = typeof requestAnimationFrame == 'function' ? requestAnimationFrame : function (f) { return setTimeout(f, 16); };
+var clamp = function (x, a, b) { return x < a ? a : x > b ? b : x; }, ease = function (x) { return x * x * (3 - 2 * x); };
+var hash = function (x) { x = Math.sin(x * 127.1) * 43758.5453; return x - Math.floor(x); };
+S.onmessage = function (e) {
+  var m = e.data;
+  if (m.type == 'init') { try { init(m); } catch (err) { S.postMessage('fail'); } }
+  else if (m.type == 'finish') { if (!fin && run) fin = { at: now(), dev: last.dev, goo: last.goo, sent: false }; else if (!run) S.postMessage('done'); }
+  else if (m.type == 'stop') run = false;
+};
+// Box blur, several passes (close to a gaussian), edges counted as empty.
+function blur(f, w, h, r, k) {
+  var t = new Float32Array(f.length), inv = 1 / (2 * r + 1), x, y, s, o;
+  for (; k > 0; k--) {
+    for (y = 0; y < h; y++) {
+      o = y * w; s = 0;
+      for (x = 0; x <= r && x < w; x++) s += f[o + x];
+      for (x = 0; x < w; x++) { t[o + x] = s * inv; if (x + r + 1 < w) s += f[o + x + r + 1]; if (x - r >= 0) s -= f[o + x - r]; }
+    }
+    for (x = 0; x < w; x++) {
+      s = 0;
+      for (y = 0; y <= r && y < h; y++) s += t[y * w + x];
+      for (y = 0; y < h; y++) { f[y * w + x] = s * inv; if (y + r + 1 < h) s += t[(y + r + 1) * w + x]; if (y - r >= 0) s -= t[(y - r) * w + x]; }
+    }
+  }
+}
+var FS = '#version 300 es\nprecision highp float;\n' +
+  'uniform sampler2D T;uniform vec2 R,W;uniform vec4 L;uniform vec3 B0,B1,B2;uniform float t,dev,goo,fx,fr,gs,fl;out vec4 o;\n' +
+  'uint hu(uvec3 v){v=v*1664525u+1013904223u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;v^=v>>16u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;return v.x;}\n' +
+  'float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}\n' +
+  'float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+1.),f.x),f.y);}\n' +
+  'float bl(vec2 q,vec3 b){vec2 d=q-b.xy;return b.z*exp(-dot(d,d)/.058);}\n' +
+  'void main(){\n' +
+  ' vec2 uv=gl_FragCoord.xy/R;uv.y=1.-uv.y;uv+=W;\n' +
+  ' vec2 lu=(uv-L.xy)/L.zw;\n' +
+  ' vec2 s=texture(T,(lu*vec2(172.,240.)+40.)/vec2(252.,320.)).rg;\n' +
+  ' vec2 q=vec2(lu.x,lu.y*1.395);\n' +
+  ' float b=(bl(q,B0)+bl(q,B1)+bl(q,B2))*smoothstep(.03,.38,s.g)*goo;\n' +
+  ' float w=clamp(b*1.9,0.,1.);\n' +
+  ' float wob=(vn(q*5.+vec2(t*.35,-t*.27))-.5)*.3*min(b*3.,1.);\n' +
+  ' float F=mix(s.r,s.g*1.2+b+wob,w);\n' +
+  ' float e=fwidth(F)*.8+1e-4;\n' +
+  ' float a=smoothstep(.5-e,.5+e,F);\n' +
+  // only the logo's own shape is drawn: black at first (the negative), developing into its blue
+  ' vec3 blue=vec3(.267,.369,.498),ink=vec3(.078);\n' +
+  // develops unevenly, like a print in the tray
+  ' float n=vn(uv*3.+7.3);float dl=ease(clamp((dev-.3*n)/.7,0.,1.));\n' +
+  ' vec4 c=vec4(mix(ink,blue,dl)*a,a);\n' +
+  ' float g=float(hu(uvec3(uvec2(gl_FragCoord.xy/gs),uint(fr)))&65535u)/65535.-.5;\n' +
+  ' c.rgb=clamp((c.rgb+g*mix(.16,.07,dl)*fx*c.a)*fl,0.,1.); c.rgb=min(c.rgb,vec3(c.a));\n' +
+  ' o=c;}\n';
+FS = FS.replace('void main', 'float ease(float x){return x*x*(3.-2.*x);}\nvoid main');
+var VS = '#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}';
+function init(m) {
+  var cv = m.canvas;
+  gl = cv.getContext('webgl2', { premultipliedAlpha: true, alpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' });
+  if (!gl) { S.postMessage('fail'); return; }
+  // The logo's shape at 1.5 px per unit with room around it: a crisp field for its sharp edges (red)
+  // and a soft one the blob melts into (green).
+  var k = 1.5, tw = 378, th = 480, c2 = m.makeCanvas ? m.makeCanvas(tw, th) : new OffscreenCanvas(tw, th), x = c2.getContext('2d');
+  x.setTransform(k, 0, 0, k, 40 * k, 40 * k); x.fill(new Path2D(m.d));
+  var px = x.getImageData(0, 0, tw, th).data, n = tw * th, a = new Float32Array(n), big, buf = new Uint8Array(n * 4), i;
+  for (i = 0; i < n; i++) a[i] = px[i * 4 + 3] / 255;
+  big = a.slice(); blur(a, tw, th, 2, 2); blur(big, tw, th, 14, 3);
+  for (i = 0; i < n; i++) { buf[i * 4] = a[i] * 255 + .5; buf[i * 4 + 1] = big[i] * 255 + .5; buf[i * 4 + 3] = 255; }
+  var tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, tw, th, 0, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+  [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach(function (p) { gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR); });
+  [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach(function (p) { gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE); });
+  var pr = gl.createProgram();
+  [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]].forEach(function (s) {
+    var sh = gl.createShader(s[0]); gl.shaderSource(sh, s[1]); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+    gl.attachShader(pr, sh);
+  });
+  gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+  gl.useProgram(pr);
+  'R W L B0 B1 B2 t dev goo fx fr gs fl'.split(' ').forEach(function (u) { U[u] = gl.getUniformLocation(pr, u); });
+  gl.viewport(0, 0, cv.width, cv.height);
+  gl.uniform2f(U.R, cv.width, cv.height); gl.uniform4fv(U.L, m.L); gl.uniform1f(U.gs, m.gs);
+  t0 = now(); run = true; draw(); S.postMessage('shown'); raf(loop);
+}
+function loop() { if (!run) return; draw(); raf(loop); }
+function draw() {
+  var t = now() - t0, fx = 1, dev = ease(clamp((t - .35) / 5.5, 0, 1)), goo = ease(clamp((t - .2) / 1.2, 0, 1));
+  if (fin) {   // develop fully, let the blob go and the logo snap back sharp, grain and flicker fade
+    var u = ease(clamp((now() - fin.at) / 1.3, 0, 1));
+    dev = fin.dev + (1 - fin.dev) * u; goo = fin.goo * (1 - u); fx = 1 - u;
+    if (u >= 1 && !fin.sent) { fin.sent = true; run = false; }
+  }
+  last.dev = dev; last.goo = goo;
+  var f = Math.floor(t * 24), tf = f / 24;   // grain, flicker and weave change at film's 24 frames a second
+  // The blob: a main drop on a slow wandering path through the logo, two smaller ones circling it.
+  var cx = .5 + .3 * Math.sin(t * .42), cy = .72 + .44 * Math.sin(t * .29 + 2);
+  gl.uniform3f(U.B0, cx, cy, .72);
+  gl.uniform3f(U.B1, cx + .12 * Math.cos(t * 1.05), cy + .14 * Math.sin(t * .83), .48);
+  gl.uniform3f(U.B2, cx + .1 * Math.cos(t * .71 + 2), cy + .12 * Math.sin(t * 1.27 + 1), .42);
+  gl.uniform2f(U.W, fx * (.0022 * Math.sin(tf * 2.1) + .0012 * (hash(f) - .5)), fx * (.003 * Math.sin(tf * 1.6 + 1) + .0014 * (hash(f + 9) - .5)));
+  gl.uniform1f(U.t, t); gl.uniform1f(U.dev, dev); gl.uniform1f(U.goo, goo); gl.uniform1f(U.fx, fx);
+  gl.uniform1f(U.fr, f % 997); gl.uniform1f(U.fl, 1 + fx * .05 * (hash(f * 1.7 + 3) - .5));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (fin && fin.sent && !run) S.postMessage('done');
+}
+  </script>
+  <script>
+// Starts the film loader at once (window.__loader.finish() is called by main.js when the gallery is
+// ready). With reduced motion, or where the browser cannot draw it, the logo simply shows still.
+(function () {
+  var L = document.querySelector('.loader'), box = L.querySelector('.loader__logo'), cv = L.querySelector('.loader__film');
+  var waiting = [], port = null, failed = false, done = false, worker = null;
+  var settle = function () { waiting.splice(0).forEach(function (f) { f(); }); };
+  var still = function () { failed = true; L.classList.add('is-still'); settle(); };
+  window.__loader = {
+    finish: function () {
+      return new Promise(function (res) {
+        if (failed || done || !port) return res();
+        waiting.push(res); port.postMessage({ type: 'finish' }); setTimeout(settle, 2500);
+      });
+    },
+    stop: function () { if (port) port.postMessage({ type: 'stop' }); if (worker) setTimeout(function () { worker.terminate(); }, 100); },
+  };
+  var on = function (m) { if (m == 'shown') L.classList.add('is-film'); else if (m == 'done') { done = true; settle(); } else if (m == 'fail') still(); };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || !window.WebGL2RenderingContext) return still();
+  var r = box.getBoundingClientRect(), fw = r.height * 1.1, fh = r.height * 1.4, k = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = Math.round(fw * k); cv.height = Math.round(fh * k);
+  var msg = { type: 'init', d: document.getElementById('loader-shape').getAttribute('d'), gs: Math.max(1, Math.round(k)),
+    L: [(fw - r.width) / 2 / fw, (fh - r.height) / 2 / fh, r.width / fw, r.height / fh] };
+  var src = document.getElementById('loader-film').textContent;
+  try {
+    // Safari and every iPhone browser (WebKit) draw it on the page: a canvas handed to a worker did not
+    // show there in testing. Elsewhere it runs in a worker, so the 3D scene loading never stalls it.
+    var webkit = /AppleWebKit/.test(navigator.userAgent) && !/(Chrome|Edg)\//.test(navigator.userAgent);
+    if (cv.transferControlToOffscreen && window.Worker && !webkit) {
+      worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      worker.onmessage = function (e) { on(e.data); }; worker.onerror = still;
+      msg.canvas = cv.transferControlToOffscreen(); worker.postMessage(msg, [msg.canvas]); port = worker;
+    } else {
+      var shim = { postMessage: function (m) { setTimeout(function () { on(m); }); } };
+      new Function('self', src)(shim);
+      msg.canvas = cv; msg.makeCanvas = function (w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+      port = { postMessage: function (m) { shim.onmessage({ data: m }); } }; port.postMessage(msg);
+    }
+  } catch (e) { still(); }
+})();
+  </script>
+  <!-- How to move on: over the opening view once it is ready, until the first scroll, swipe, key or click -->
+  <div class="intro" aria-hidden="true">
+    <div class="intro__stage">
+      <span class="intro__device intro__device--phone"><span class="intro__feed"><i></i><i></i><i></i></span></span>
+      <span class="intro__device intro__device--mouse"><span class="intro__wheel"></span></span>
+      <svg class="intro__hand" viewBox="0 0 40 52"><path d="M21 25V7.5a3.5 3.5 0 0 0-7 0V35l-5.4-5.9a3.4 3.4 0 0 0-5.6 3.9L9.5 43c2.5 3.8 5.5 6 10 6H22c7.5 0 13-6.5 13-15v-6.5a3.5 3.5 0 0 0-7 0 3.5 3.5 0 0 0-7 0Z"/></svg>
+    </div>
+    <p class="intro__text"><span class="intro__say intro__say--scroll">גלול כדי להמשיך</span><span class="intro__say intro__say--swipe">החלק כדי להמשיך</span></p>
+  </div>
   <a class="skip-link" href="#walk">דילוג להדפסים</a>
 
   <header class="topbar">
     <a class="brand" href="#" aria-label="אביתר ברקוביץ׳ — הדפסים, דף הבית">
       <img src="/assets/logo-mark.png?v=2" alt="" width="172" height="240">
-      <!-- Loading: the logo's shape (inline, so it shows at once) fills and empties until the gallery is ready -->
-      <span class="brand__load" aria-hidden="true">
-        <svg viewBox="0 0 172 240"><path id="logo-shape" d="M167 237.1 140 237 136.8 236 136.2 231 138.9 227 140.1 222 139.5 205 136.7 192 125.5 160 118.6 148 103.1 129 87 113.6 81.8 107 61 86.6 51 70.3 45.2 55 42 52.2 38.5 54 36.5 62 32.8 69 32.5 78 31.5 80 31.5 99 33.6 110 36.5 117 41 122.5 47 126.4 54 127.5 58 129.5 75 129.5 81 126.6 85 127.4 92 126.5 95.5 130 98.3 136 101.5 149 104.5 155 107.5 171 110.4 175 111.5 179 122.5 200 123.5 205 127.5 212 130.5 223 130.5 228 133.5 234 129 236.5 125 237 53 236.8 44 228.1 31.9 210 21 190.7 17.6 182 15 179 12.6 170 8.7 163 4.4 141 2 113.1 1.9 94 4.8 67 8.1 54 18.5 31 22.4 20 22.3 15 20.5 9 21.2 5 23 3.5 28 1.7 40 1.7 60 3.5 61.5 5 61.5 8 59.5 14 59.5 24 61.8 32 66.5 41 76.4 52 79.5 57 86 62.5 90 64.5 105 64.5 115 58.1 116.2 55 114.9 52 112 49.9 103 52.6 98 53.2 92 53 87.9 51 87 48 88.1 38 87.4 27 84.6 18 77.6 9 77.4 5 79 2.7 82 1.5 104 2.5 106 1.7 124 0.5 125 1.5 127 1.5 132 6.5 136 8.5 149.5 22 153.5 32 153.5 38 151.5 52 149.3 57 141 68.4 118 85.3 112 88.2 110.5 91 118.6 103 143.5 133 154.5 151 160.5 164 163.5 180 167.5 190 168.5 199 168.6 229 169.5 230 169.5 235 170.4 236 167 237.1Z"/></svg>
-        <span class="brand__level"><svg viewBox="0 0 172 240"><use href="#logo-shape"/></svg></span>
-      </span>
     </a>
     <div class="mode" role="radiogroup" aria-label="מצב תצוגה">
       <button type="button" role="radio" data-mode="gallery" aria-checked="true">גלריה</button>
@@ -50,12 +213,6 @@
       <h1 class="visually-hidden">הדפסים מאת אביתר ברקוביץ׳</h1>
       <canvas class="stage" aria-hidden="true"></canvas>
       <div class="veil" aria-hidden="true"></div>
-      <div class="loader" aria-hidden="true"></div>
-      <!-- How to move on: shown once the gallery is ready, until the first scroll or swipe (main.js) -->
-      <div class="hint" aria-hidden="true">
-        <span class="hint__mouse"><span class="hint__wheel"></span></span>
-        <span class="hint__swipe"><span class="hint__finger"></span></span>
-      </div>
 
       <div class="caption is-hidden" aria-live="polite">
         <h2 class="caption__title" lang="en"></h2>
