@@ -82,11 +82,48 @@ export function printMeta(p) {
   };
 }
 
-// schema.org Product, one offer per size and finish.
+// Who is behind the shop: the same person as the portfolio's (same @id), so search engines and AI
+// tools join the two sites, the Instagram account and the name searches into one person.
+export const INSTAGRAM = 'https://www.instagram.com/eviatar_2006/';
+const PERSON_ID = SHOP.portfolioUrl + '/#person';
+const STORE_ID = SHOP.siteUrl + '/#store';
+const SITE_ID = SHOP.siteUrl + '/#website';
+const person = () => ({
+  '@type': 'Person', '@id': PERSON_ID,
+  name: 'Eviatar Berkovich',
+  alternateName: ['אביתר ברקוביץ', 'אביתר ברקוביץ׳', 'Eviatar Berkovitz'],
+  url: SHOP.portfolioUrl,
+  jobTitle: 'Photographer, Director & Cinematographer',
+  knowsAbout: ['Film photography', 'Analog photography', 'Fine art photography prints', 'Cinematography'],
+  sameAs: [INSTAGRAM, SHOP.siteUrl + '/'],
+});
+const returns = () => ({
+  '@type': 'MerchantReturnPolicy',
+  applicableCountry: 'IL',
+  returnPolicyCategory: 'https://schema.org/MerchantReturnNotPermitted',
+});
+const store = () => ({
+  '@type': 'OnlineStore', '@id': STORE_ID,
+  name: 'Eviatar Berkovich Prints',
+  alternateName: 'הדפסי צילום | אביתר ברקוביץ',
+  description: HOME_META.description,
+  url: SHOP.siteUrl + '/',
+  logo: SHOP.siteUrl + '/assets/logo-mark.png',
+  image: SHOP.siteUrl + '/assets/og.jpg',
+  email: SHOP.contactEmail, telephone: SHOP.contactPhone,
+  founder: { '@id': PERSON_ID },
+  areaServed: { '@type': 'Country', name: 'IL' },
+  currenciesAccepted: SHOP.currency,
+  hasMerchantReturnPolicy: returns(),
+  sameAs: [SHOP.portfolioUrl, INSTAGRAM],
+});
+
+// schema.org ProductGroup: one variant per size and finish (Google's markup for products sold in
+// variants). Each variant has its own address (?size=…&finish=…), which opens with it chosen.
 export function productJSONLD(p) {
   const url = SHOP.siteUrl + printUrl(p);
   const shipping = {
-    '@type': 'OfferShippingDetails',
+    '@type': 'OfferShippingDetails', '@id': url + '#shipping',
     shippingRate: { '@type': 'MonetaryAmount', value: 0, currency: SHOP.currency },
     shippingDestination: { '@type': 'DefinedRegion', addressCountry: 'IL' },
     deliveryTime: {
@@ -95,31 +132,42 @@ export function productJSONLD(p) {
       transitTime: { '@type': 'QuantitativeValue', minValue: 1, maxValue: 5, unitCode: 'DAY' },
     },
   };
-  const returns = {
-    '@type': 'MerchantReturnPolicy',
-    applicableCountry: 'IL',
-    returnPolicyCategory: 'https://schema.org/MerchantReturnNotPermitted',
-  };
+  const image = SHOP.siteUrl + '/' + p.src;
   return {
     '@context': 'https://schema.org',
-    '@type': 'Product',
-    name: p.title,
-    description: `${describe(p)} הדפס צילום פיין ארט על נייר ארכיוני 320 גרם.`,
-    image: [SHOP.siteUrl + '/' + p.src],
-    sku: `EB-${p.id}`,
-    brand: { '@type': 'Brand', name: SHOP.contactName },
-    offers: SIZES.flatMap((s) => FINISHES.map((f) => ({
-      '@type': 'Offer',
-      name: `${s.label.replace(/[⁦⁩]/g, '')}, ${f.label}`,
-      sku: `EB-${p.id}-${s.id}-${f.id}`,
-      price: priceOf(s.id, f.id),
-      priceCurrency: SHOP.currency,
-      availability: 'https://schema.org/InStock',
-      itemCondition: 'https://schema.org/NewCondition',
-      url,
-      shippingDetails: shipping,
-      hasMerchantReturnPolicy: returns,
-    }))),
+    '@graph': [
+      {
+        '@type': 'ProductGroup', '@id': url + '#product',
+        name: p.title,
+        description: `${describe(p)} הדפס צילום פיין ארט מאת אביתר ברקוביץ (Eviatar Berkovich), צולם בפילם, על נייר ארכיוני 320 גרם.`,
+        url, image: [image],
+        brand: { '@type': 'Brand', name: 'Eviatar Berkovich', alternateName: 'אביתר ברקוביץ' },
+        category: 'Home & Garden > Decor > Artwork > Posters, Prints, & Visual Artwork',
+        productGroupID: `EB-${p.id}`,
+        variesBy: ['https://schema.org/size', 'https://schema.org/color'],
+        hasVariant: SIZES.flatMap((s) => FINISHES.map((f) => ({
+          '@type': 'Product',
+          name: `${p.title} – ${s.label.replace(/[⁦⁩]/g, '')}, ${f.label}`,
+          sku: `EB-${p.id}-${s.id}-${f.id}`,
+          image, size: s.label.replace(/[⁦⁩]/g, ''), color: f.label,
+          offers: {
+            '@type': 'Offer',
+            url: `${url}?size=${s.id}&finish=${f.id}`,
+            price: priceOf(s.id, f.id),
+            priceCurrency: SHOP.currency,
+            availability: 'https://schema.org/InStock',
+            itemCondition: 'https://schema.org/NewCondition',
+            seller: { '@id': STORE_ID },
+            shippingDetails: { '@id': url + '#shipping' },
+            hasMerchantReturnPolicy: { '@id': url + '#returns' },
+          },
+        }))),
+      },
+      shipping,
+      { ...returns(), '@id': url + '#returns' },
+      store(),
+      person(),
+    ],
   };
 }
 
@@ -127,12 +175,23 @@ export function siteJSONLD() {
   return {
     '@context': 'https://schema.org',
     '@graph': [
-      { '@type': 'WebSite', name: 'Eviatar Berkovich Prints', inLanguage: 'he', url: SHOP.siteUrl + '/' },
       {
-        '@type': 'OnlineStore', name: 'Eviatar Berkovich Prints', url: SHOP.siteUrl + '/',
-        logo: SHOP.siteUrl + '/assets/logo-mark.png', email: SHOP.contactEmail, telephone: SHOP.contactPhone,
-        sameAs: [SHOP.portfolioUrl],
+        '@type': 'WebSite', '@id': SITE_ID, name: 'Eviatar Berkovich Prints',
+        alternateName: ['הדפסי צילום | אביתר ברקוביץ', 'Eviatar Berkovich Prints'], inLanguage: 'he',
+        url: SHOP.siteUrl + '/', publisher: { '@id': STORE_ID }, author: { '@id': PERSON_ID },
       },
+      store(),
+      person(),
     ],
   };
+}
+
+// For crawlers that read the page without running it (most AI tools): what the product panel shows
+// once the page runs, as plain text. Visually hidden, and main.js removes it when the page starts.
+export function printSummaryHTML(p) {
+  const rows = SIZES.map((s) => `${s.label.replace(/[⁦⁩]/g, '')}: ${FINISHES.map((f) => `${f.label} ₪${priceOf(s.id, f.id).toLocaleString('en-US')}`).join(', ')}`);
+  return `<div class="visually-hidden" id="nojs-summary">
+      <p>${esc(describe(p))} הדפס צילום פיין ארט מאת אביתר ברקוביץ (Eviatar Berkovich), צולם בפילם, מודפס לפי הזמנה על נייר ארכיוני 320 גרם.</p>
+      <p>גדלים ומחירים: ${rows.join('. ')}. משלוח חינם בישראל.</p>
+    </div>`;
 }

@@ -8,10 +8,10 @@
 // - only the files the site uses are copied (no reference images, videos or sources).
 import { readFile, writeFile, mkdir, rm, cp } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { SHOP, PRINTS, describe } from './prints.js';
+import { SHOP, PRINTS, SIZES, FINISHES, priceOf, describe } from './prints.js';
 import {
   bioHTML, walkHTML, SECTIONS, infoMoreHTML, cartMoreHTML, printUrl, printMeta, HOME_META,
-  productJSONLD, siteJSONLD,
+  productJSONLD, siteJSONLD, printSummaryHTML, INSTAGRAM,
 } from './content.js';
 
 const OUT = 'dist';
@@ -59,7 +59,8 @@ function page({ path, title, description, image, imageAlt, jsonld, print }) {
   html = html.replace('<div class="drawer__more"></div>', () => `<div class="drawer__more">${infoMoreHTML()}</div>`);
   if (print) {
     html = fill(html, '<h1 class="visually-hidden">הדפסים מאת אביתר ברקוביץ׳</h1>',
-      `<h1 class="visually-hidden"><span lang="en">${esc(print.title)}</span> — הדפס צילום מאת אביתר ברקוביץ׳</h1>`);
+      `<h1 class="visually-hidden"><span lang="en">${esc(print.title)}</span> — הדפס צילום מאת אביתר ברקוביץ׳</h1>
+    ${printSummaryHTML(print)}`);
     html = fill(html, '<h2 class="panel__title" id="p-title" lang="en"></h2>',
       `<h2 class="panel__title" id="p-title" lang="en">${esc(print.title)}</h2>`);
     html = fill(html, '<img class="panel__img visually-hidden" alt="">',
@@ -118,10 +119,47 @@ ${urls.map((u) => {
   }).join('\n')}
 </urlset>
 `);
-await writeFile(`${OUT}/robots.txt`, `User-agent: *
+// Every crawler is welcome, including the ones AI tools search and answer with (named so it's
+// explicit: a group of its own replaces the * group for that crawler).
+const bots = ['Googlebot', 'Google-Extended', 'Bingbot', 'GPTBot', 'OAI-SearchBot', 'ChatGPT-User',
+  'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User', 'Applebot', 'Applebot-Extended'];
+await writeFile(`${OUT}/robots.txt`, `${bots.map((b) => `User-agent: ${b}\nAllow: /\n`).join('\n')}
+User-agent: *
 Allow: /
 
 Sitemap: ${SHOP.siteUrl}/sitemap.xml
 `);
+
+// llms.txt: a plain summary of who is behind the shop and what it sells, for AI tools (a proposed
+// convention, not a standard: harmless for everything else).
+const plain = (t) => t.replace(/[\u2066-\u2069]/g, '');
+await writeFile(`${OUT}/llms.txt`, `# Eviatar Berkovich Prints (הדפסי צילום | אביתר ברקוביץ)
+
+> Online shop of fine art photography prints by Eviatar Berkovich (אביתר ברקוביץ), an Israeli photographer, director and cinematographer based in Tel Aviv. Every photograph was shot on 35 mm or 120 film and is printed to order on 320 g archival fine art paper, with or without a thin wooden frame. Free delivery in Israel. The site is in Hebrew and shows the prints in a virtual 3D exhibition.
+
+- Photographer: Eviatar Berkovich (אביתר ברקוביץ), portfolio: ${SHOP.portfolioUrl}, Instagram: ${INSTAGRAM}
+- Shop: ${SHOP.siteUrl}/
+- Contact: ${SHOP.contactEmail}, ${SHOP.contactPhone}
+- How to order: choose a print, size and finish on the site and send the order; the photographer then contacts the buyer within one business day to arrange payment. Each print is made to order and delivered within 30 business days.
+
+## Sizes and prices (ILS, free delivery in Israel)
+
+${SIZES.map((s) => `- ${plain(s.label)}: ${FINISHES.map((f) => `${f.label} ₪${priceOf(s.id, f.id).toLocaleString('en-US')}`).join(', ')}`).join('\n')}
+
+Finishes: ${FINISHES.map((f) => `${f.label} (${f.note})`).join('; ')}.
+
+## Prints
+
+${PRINTS.map((p) => `- [${p.title}](${SHOP.siteUrl}${printUrl(p)}): ${describe(p)}`).join('\n')}
+
+## More
+
+- [Terms, cancellations and privacy](${SHOP.siteUrl}/terms)
+- [Accessibility statement](${SHOP.siteUrl}/accessibility)
+`);
+
+// IndexNow (Bing, Yandex and others): the key file proves the site may submit its own addresses.
+const INDEXNOW_KEY = '002282ee27e40622959241175700cd27';
+await writeFile(`${OUT}/${INDEXNOW_KEY}.txt`, INDEXNOW_KEY);
 
 console.log(`build: ${PRINTS.length + 1} pages and ${files.length} files in ./${OUT}`);

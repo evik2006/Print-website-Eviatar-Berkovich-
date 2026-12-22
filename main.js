@@ -3046,8 +3046,20 @@ $$('.drawer').forEach((d) => d.addEventListener('click', (e) => {
 const deepSlug = decodeURIComponent(location.pathname).replace(/^\/+|\/+$/g, '');
 const deepHash = location.hash.match(/^#print-(.+)$/);
 const deepIndex = PRINTS.findIndex((p) => (deepSlug && p.slug === deepSlug) || (deepHash && p.id === deepHash[1]));
+// The text summary for crawlers that don't run the page: the panel shows the same, so drop it.
+document.getElementById('nojs-summary')?.remove();
 if (deepIndex >= 0) {
   const i = deepIndex;
+  // A variant's address (from search results), ?size=60x90&finish=oak, opens with it chosen.
+  const q = new URLSearchParams(location.search);
+  if (q.has('size') || q.has('finish')) {
+    const c = state.choice[PRINTS[i].id];
+    if (sizeOf(q.get('size'))) c.size = q.get('size');
+    if (finishOf(q.get('finish'))) c.finish = q.get('finish');
+    q.delete('size'); q.delete('finish');
+    const rest = q.toString();
+    history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+  }
   {
     scrollToPrint(PRINTS[i].slot, false);
     state.scrollS = PRINTS[i].slot;
