@@ -197,7 +197,7 @@ function draw() {
     </a>
     <div class="mode" role="radiogroup" aria-label="מצב תצוגה">
       <button type="button" role="radio" data-mode="gallery" aria-checked="true">גלריה</button>
-      <button type="button" role="radio" data-mode="grid" aria-checked="false" tabindex="-1">גריד</button>
+      <button type="button" role="radio" data-mode="full" aria-checked="false" tabindex="-1">מסך מלא</button>
     </div>
     <nav class="topbar__nav" aria-label="ראשי">
       <button class="link" type="button" data-open="info">אודות</button>
@@ -213,6 +213,13 @@ function draw() {
       <h1 class="visually-hidden">הדפסים מאת אביתר ברקוביץ׳</h1>
       <canvas class="stage" aria-hidden="true"></canvas>
       <div class="veil" aria-hidden="true"></div>
+
+      <!-- Full-screen view: the next print comes in from the left (the walk's direction), the previous from the right -->
+      <div class="screen-nav">
+        <button class="screen-nav__btn screen-nav__btn--next" type="button" data-step="1" aria-label="ההדפס הבא"><svg class="is-left" viewBox="0 0 100 84" aria-hidden="true" focusable="false"><polygon points="0,21 25,21 25,0 100,42 25,84 25,63 0,63"/></svg></button>
+        <button class="screen-nav__btn screen-nav__btn--prev" type="button" data-step="-1" aria-label="ההדפס הקודם"><svg viewBox="0 0 100 84" aria-hidden="true" focusable="false"><polygon points="0,21 25,21 25,0 100,42 25,84 25,63 0,63"/></svg></button>
+      </div>
+      <p class="visually-hidden" id="screen-status" aria-live="polite"></p>
 
       <div class="caption is-hidden" aria-live="polite">
         <h2 class="caption__title" lang="en"></h2>
@@ -280,7 +287,7 @@ function draw() {
     <div class="drawer__more"></div>
   </dialog>
 
-  <!-- Checkout: contact and shipping details, then on to payment -->
+  <!-- Checkout: contact details and the pickup place; payment is arranged afterwards -->
   <dialog class="checkout-page" id="checkout" aria-labelledby="checkout-title">
     <div class="drawer__head">
       <h2 id="checkout-title">פרטי תקשורת</h2>
@@ -316,46 +323,23 @@ function draw() {
         </fieldset>
 
         <fieldset class="field-group">
-          <legend>כתובת</legend>
-          <div class="fields">
-            <label class="field field--half"><span>עיר</span><input name="city" autocomplete="shipping address-level2" required></label>
-            <label class="field field--half"><span>רחוב</span><input name="street" autocomplete="shipping address-line1" required></label>
-            <label class="field field--third"><span>מספר בית</span><input name="house" inputmode="numeric" required></label>
-            <label class="field field--third"><span>דירה</span><input name="apartment"></label>
-            <label class="field field--third"><span>מיקוד</span><input name="zip" inputmode="numeric" autocomplete="shipping postal-code" dir="ltr" required></label>
-          </div>
-        </fieldset>
-
-        <fieldset class="field-group">
           <legend>טלפון</legend>
           <div class="fields">
             <label class="field"><span class="visually-hidden">טלפון</span><input name="phone" type="tel" autocomplete="tel" dir="ltr" required></label>
           </div>
         </fieldset>
 
-        <p class="checkout-note">משלוח חינם עד הבית, עד 30 ימי עסקים - נמסר ישירות על ידי היוצר.</p>
+        <fieldset class="field-group pickup">
+          <legend>מקום איסוף</legend>
+          <div class="chips">
+            <label class="chip"><input type="radio" name="pickup" value="tel-aviv" required><span>תל אביב</span></label>
+            <label class="chip"><input type="radio" name="pickup" value="rehovot" required><span>רחובות</span></label>
+          </div>
+        </fieldset>
+        <p class="checkout-note">איסוף עצמי מתל אביב או מרחובות, בתיאום מראש לאחר ההזמנה. ההדפס מוכן לאיסוף בתוך עד 30 ימי עסקים.</p>
         <!-- Left empty by people (it is hidden); bots that fill in every field are turned away -->
         <label class="hp" aria-hidden="true">אתר אינטרנט<input name="website" tabindex="-1" autocomplete="off"></label>
 
-        <fieldset class="field-group">
-          <legend>כתובת לחיוב</legend>
-          <div class="chips chips--stack">
-            <label class="chip"><input type="radio" name="billingSame" value="yes" checked><span>זהה לכתובת המשלוח</span></label>
-            <label class="chip"><input type="radio" name="billingSame" value="no"><span>כתובת חיוב אחרת</span></label>
-          </div>
-        </fieldset>
-        <div class="billing" hidden>
-        <fieldset class="field-group">
-          <legend>כתובת לחיוב</legend>
-          <div class="fields">
-            <label class="field field--half"><span>עיר</span><input name="billing_city" autocomplete="billing address-level2" required></label>
-            <label class="field field--half"><span>רחוב</span><input name="billing_street" autocomplete="billing address-line1" required></label>
-            <label class="field field--third"><span>מספר בית</span><input name="billing_house" inputmode="numeric" required></label>
-            <label class="field field--third"><span>דירה</span><input name="billing_apartment"></label>
-            <label class="field field--third"><span>מיקוד</span><input name="billing_zip" inputmode="numeric" autocomplete="billing postal-code" dir="ltr" required></label>
-          </div>
-        </fieldset>
-        </div>
       </div>
 
       <div class="checkout-form__foot">
@@ -364,7 +348,7 @@ function draw() {
           <span class="consent__row"><input type="checkbox" name="terms" required><span>קראתי ואני מסכים/ה ל<a href="/terms" target="_blank" rel="noopener">תקנון האתר</a></span></span>
         </label>
         <button class="btn checkout-submit" type="submit">שליחת ההזמנה</button>
-        <p class="checkout-mode-note">התשלום אינו מתבצע באתר. אחרי שליחת ההזמנה אצור איתך קשר בתוך יום עסקים אחד (ראשון עד חמישי, ושישי עד 13:00) כדי להשלים את התשלום.</p>
+        <p class="checkout-mode-note">התשלום אינו מתבצע באתר. אחרי שליחת ההזמנה אצור איתך קשר בתוך יום עסקים אחד (ראשון עד חמישי, ושישי עד 13:00) כדי להשלים את התשלום ולתאם את האיסוף.</p>
         <p class="checkout-status" role="status"></p>
       </div>
     </form>
@@ -386,7 +370,6 @@ function draw() {
       <dl class="summary-totals">
         <div><dt>סכום ביניים</dt><dd class="summary-subtotal"></dd></div>
         <div class="summary-discount" hidden><dt>הנחה <bdi class="summary-code"></bdi></dt><dd class="summary-discount__amount"></dd></div>
-        <div><dt>משלוח</dt><dd>חינם</dd></div>
         <div class="summary-totals__total"><dt>סה״כ</dt><dd class="summary-total"></dd></div>
       </dl>
     </aside>

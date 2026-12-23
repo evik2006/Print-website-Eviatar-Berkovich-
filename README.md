@@ -47,7 +47,7 @@ To try orders locally without sending email: `ORDER_DRY_RUN=1 node serve.mjs dis
 ## Files
 
 - `index.html` – markup and dialogs (product, cart, checkout, info); the template for every page
-- `content.js` – copy shared by the page and the build (bio, shipping and returns, contact, search titles, descriptions, structured data)
+- `content.js` – copy shared by the page and the build (bio, pickup and returns, contact, search titles, descriptions, structured data)
 - `main.js` – three.js corridor, camera, product panel, cart, checkout
 - `prints.js` – catalogue, pricing and shop details
 - `terms.html`, `accessibility.html`, `404.html` – terms (including cancellations and privacy), accessibility statement, not-found page

@@ -1,6 +1,6 @@
 // Build: `node build.mjs` writes the public site to ./dist (Vercel runs this on every deploy).
 //
-// - dist/index.html: the gallery, with its copy (bio, print links, shipping, returns…) already in
+// - dist/index.html: the gallery, with its copy (bio, print links, pickup, returns…) already in
 //   the HTML rather than only added by JavaScript.
 // - dist/<slug>.html: one page per print (/stages-of-sleep), with its own title, description,
 //   image, link preview and schema.org Product data. It is the same gallery, opened on that print.
@@ -135,14 +135,14 @@ Sitemap: ${SHOP.siteUrl}/sitemap.xml
 const plain = (t) => t.replace(/[\u2066-\u2069]/g, '');
 await writeFile(`${OUT}/llms.txt`, `# Eviatar Berkovich Prints (הדפסי צילום | אביתר ברקוביץ)
 
-> Online shop of fine art photography prints by Eviatar Berkovich (אביתר ברקוביץ), an Israeli photographer, director and cinematographer based in Tel Aviv. Every photograph was shot on 35 mm or 120 film and is printed to order on 320 g archival fine art paper, with or without a thin wooden frame. Free delivery in Israel. The site is in Hebrew and shows the prints in a virtual 3D exhibition.
+> Online shop of fine art photography prints by Eviatar Berkovich (אביתר ברקוביץ), an Israeli photographer, director and cinematographer based in Tel Aviv. Every photograph was shot on 35 mm or 120 film and is printed to order on 320 g archival fine art paper, with or without a thin wooden frame. There is no shipping: orders are picked up in person in Tel Aviv or Rehovot, by appointment arranged after the order. The site is in Hebrew and shows the prints in a virtual 3D exhibition.
 
 - Photographer: Eviatar Berkovich (אביתר ברקוביץ), portfolio: ${SHOP.portfolioUrl}, Instagram: ${INSTAGRAM}
 - Shop: ${SHOP.siteUrl}/
 - Contact: ${SHOP.contactEmail}, ${SHOP.contactPhone}
-- How to order: choose a print, size and finish on the site and send the order; the photographer then contacts the buyer within one business day to arrange payment. Each print is made to order and delivered within 30 business days.
+- How to order: choose a print, size and finish on the site and send the order; the photographer then contacts the buyer within one business day to arrange payment and the pickup. Each print is made to order and is ready for pickup within 30 business days.
 
-## Sizes and prices (ILS, free delivery in Israel)
+## Sizes and prices (ILS)
 
 ${SIZES.map((s) => `- ${plain(s.label)}: ${FINISHES.map((f) => `${f.label} ₪${priceOf(s.id, f.id).toLocaleString('en-US')}`).join(', ')}`).join('\n')}
 

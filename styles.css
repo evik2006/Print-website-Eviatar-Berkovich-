@@ -129,7 +129,7 @@ button { font: inherit; color: inherit; }
 .topbar__nav .link { font-size: 17px; padding: 8px 0; }
 .topbar__nav .cart-count { min-width: 22px; height: 22px; border-radius: 11px; font-size: 13px; padding: 0 6px; margin-inline-start: 6px; }
 
-/* View switch: gallery / grid, centred in the top bar */
+/* View switch: gallery / full screen, centred in the top bar */
 .mode {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px;
@@ -146,8 +146,8 @@ button { font: inherit; color: inherit; }
 .mode button[aria-checked="true"] { background: var(--ink); color: #fff; }
 body.is-focused .mode { opacity: 0; pointer-events: none; }
 
-/* Grid view: no walk, so no scrolling, caption or progress */
-body.is-grid .scroll-track { display: none; }
+/* Full-screen view: no walk, so no scrolling or caption */
+body.is-full .scroll-track { display: none; }
 /* Sideways swipes walk the gallery (main.js); up and down stays the page's scrolling */
 .gallery { touch-action: pan-y; touch-action: pan-y pinch-zoom; }
 /* Touch screens: fingers on the open print pinch, drag and swipe it (main.js), not the page. A real
@@ -159,10 +159,35 @@ body.is-grid .scroll-track { display: none; }
 @media (pointer: coarse) and (max-width: 720px) {
   .panel__stage { inset: 0 0 52dvh 0; }   /* above the sheet (52dvh, as .panel) */
 }
-body.is-grid .caption { opacity: 0; pointer-events: none; }
-body.is-grid .gallery::after { opacity: 0; }
-body.is-grid .stage { cursor: default; }
-body.is-grid .stage.is-hover { cursor: pointer; }
+body.is-full .caption { opacity: 0; pointer-events: none; }
+body.is-full .gallery::after { opacity: 0; }
+body.is-full .stage { cursor: default; }
+body.is-full .stage.is-hover { cursor: pointer; }
+/* Its arrows: solid black block arrows either side of the print, centred in the band under the top
+   bar (main.js screenArea keeps the print clear of them). The next print is to the left. */
+.screen-nav { display: none; }
+body.is-full .screen-nav { display: block; }
+body.is-focused .screen-nav { display: none; }
+.screen-nav__btn {
+  position: absolute; top: calc(50% + 24px); transform: translateY(-50%);
+  display: grid; place-items: center; width: 72px; height: 72px; padding: 0;
+  border: 0; background: none; color: var(--ink); cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.screen-nav__btn--next { left: 24px; }
+.screen-nav__btn--prev { right: 24px; }
+.screen-nav__btn svg { display: block; width: 52px; height: auto; fill: currentColor; transition: transform 0.25s var(--ease); }
+.screen-nav__btn svg.is-left { transform: scaleX(-1); }
+.screen-nav__btn--next:hover svg { transform: scaleX(-1) translateX(3px); }
+.screen-nav__btn--prev:hover svg { transform: translateX(3px); }
+.screen-nav__btn:active svg { opacity: 0.75; }
+.screen-nav__btn:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+@media (max-width: 720px) {
+  .screen-nav__btn { top: calc(50% + 20px); width: 46px; height: 64px; }
+  .screen-nav__btn--next { left: 2px; }
+  .screen-nav__btn--prev { right: 2px; }
+  .screen-nav__btn svg { width: 34px; }
+}
 
 /* ---------- Gallery ---------- */
 .gallery {
@@ -410,7 +435,7 @@ details p a { color: var(--ink); text-underline-offset: 3px; }
 .cart-empty { padding: 24px clamp(20px, 3vw, 36px); color: var(--muted); }
 .drawer__foot { padding: 8px clamp(20px, 3vw, 36px) 28px; }
 
-/* Checkout: a full-screen page. Contact and shipping details on the right, the order on the left. */
+/* Checkout: a full-screen page. Contact details and pickup place on the right, the order on the left. */
 .checkout-page {
   position: fixed; inset: 0; margin: 0; padding: 0; border: 0;
   width: 100%; height: 100dvh; max-width: none; max-height: none;
@@ -493,9 +518,9 @@ details p a { color: var(--ink); text-underline-offset: 3px; }
 .field input[aria-invalid="true"] { border-color: var(--red); }
 .field__error { font-size: 11px; color: var(--red); }
 .checkout-note { margin: 0 0 22px; font-size: 13px; color: var(--muted); }
-.billing .field-group { margin-top: -6px; }
-.billing .field-group > legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-/* Print, frame, shipping and returns at the foot of the about and cart drawers */
+.pickup input[aria-invalid="true"] + span { border-color: var(--red); }
+.pickup .field__error { display: block; margin-top: 6px; }
+/* Print, frame, pickup and returns at the foot of the about and cart drawers */
 .drawer__more { padding: 8px clamp(20px, 3vw, 36px) 40px; }
 .drawer__contact { margin: 32px 0 0; text-align: center; font: 400 20px/1.2 var(--title); letter-spacing: 0.09em; direction: ltr; }
 .drawer__contact a { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--line); padding-bottom: 2px; }

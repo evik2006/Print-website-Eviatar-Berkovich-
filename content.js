@@ -1,6 +1,6 @@
 // Page copy that has to be in the HTML itself (for search engines and screen readers), shared by
 // the browser (main.js fills it in when running unbuilt) and build.mjs (writes it into each page).
-import { SHOP, PRINTS, SIZES, FINISHES, BIO, priceOf, describe } from './prints.js';
+import { SHOP, PRINTS, SIZES, FINISHES, BIO, PICKUP_NOTE, priceOf, describe } from './prints.js';
 
 const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -22,7 +22,7 @@ export function walkHTML() {
   return PRINTS.map((p, i) => `<li><a href="${printUrl(p)}" data-i="${i}">צפייה בהדפס <span lang="en">${esc(p.title)}</span></a></li>`).join('');
 }
 
-// Frames, shipping, cancellations and returns: in the product panel, the about drawer and the cart.
+// Frames, pickup, cancellations and returns: in the product panel, the about drawer and the cart.
 export const PRINTING = `
     <details>
       <summary>על ההדפסה</summary>
@@ -34,12 +34,12 @@ export const SECTIONS = `
         <p>מסגרת עץ דקה וקלאסית, מצוידת בזכוכית המסננת 70% מקרני ה-UV ומפחיתה השתקפויות לשמירת הצבע והבהירות לאורך זמן.</p>
       </details>
       <details>
-        <summary>משלוח</summary>
-        <p>משלוח חינם עד הבית, עד 30 ימי עסקים - נמסר ישירות על ידי היוצר.</p>
+        <summary>איסוף</summary>
+        <p>${PICKUP_NOTE}</p>
       </details>
       <details>
         <summary>ביטולים והחזרות</summary>
-        <p>כל הדפס מיוצר במיוחד לפי הזמנה. ניתן לבטל הזמנה עד תחילת ההדפסה, בניכוי דמי ביטול של 5% או 100 ₪ (הנמוך מביניהם). לאחר תחילת ההדפסה אין אפשרות להחזרה או להחלפה. הדפס שהגיע פגום או ניזוק במשלוח יוחלף ללא עלות. <a href="/terms#cancellation">לפרטים המלאים בתקנון</a></p>
+        <p>כל הדפס מיוצר במיוחד לפי הזמנה. ניתן לבטל הזמנה עד תחילת ההדפסה, בניכוי דמי ביטול של 5% או 100 ₪ (הנמוך מביניהם). לאחר תחילת ההדפסה אין אפשרות להחזרה או להחלפה. הדפס שנמצא בו פגם בייצור או נזק יוחלף ללא עלות. <a href="/terms#cancellation">לפרטים המלאים בתקנון</a></p>
       </details>`;
 
 // Legal pages, linked from the about drawer and the cart.
@@ -72,13 +72,13 @@ const sizesText = SIZES.map((s) => s.label.replace(/[⁦⁩]/g, '')).join(' ו־
 
 export const HOME_META = {
   title: 'הדפסי צילום | אביתר ברקוביץ',
-  description: `תערוכה וירטואלית וחנות של הדפסי צילום פיין ארט מאת אביתר ברקוביץ, שצולמו בפילם. כל צילום בגדלים ${sizesText}, עם או בלי מסגרת. משלוח חינם.`,
+  description: `תערוכה וירטואלית וחנות של הדפסי צילום פיין ארט מאת אביתר ברקוביץ, שצולמו בפילם. כל צילום בגדלים ${sizesText}, עם או בלי מסגרת. איסוף עצמי בתל אביב או ברחובות.`,
 };
 
 export function printMeta(p) {
   return {
     title: `${p.title} | הדפס צילום | אביתר ברקוביץ`,
-    description: `${describe(p)} הדפס צילום פיין ארט מאת אביתר ברקוביץ, ${sizesText}, החל מ־₪${PRICE_MIN.toLocaleString('en-US')}. משלוח חינם.`,
+    description: `${describe(p)} הדפס צילום פיין ארט מאת אביתר ברקוביץ, ${sizesText}, החל מ־₪${PRICE_MIN.toLocaleString('en-US')}. איסוף עצמי בתל אביב או ברחובות.`,
   };
 }
 
@@ -118,19 +118,9 @@ const store = () => ({
 });
 
 // schema.org ProductGroup: one variant per size and finish (Google's markup for products sold in
-// variants). Each variant has its own address (?size=…&finish=…), which opens with it chosen.
+// variants). No shipping: every offer is picked up in person (OnSitePickup). Each variant has its own address (?size=…&finish=…), which opens with it chosen.
 export function productJSONLD(p) {
   const url = SHOP.siteUrl + printUrl(p);
-  const shipping = {
-    '@type': 'OfferShippingDetails', '@id': url + '#shipping',
-    shippingRate: { '@type': 'MonetaryAmount', value: 0, currency: SHOP.currency },
-    shippingDestination: { '@type': 'DefinedRegion', addressCountry: 'IL' },
-    deliveryTime: {
-      '@type': 'ShippingDeliveryTime',
-      handlingTime: { '@type': 'QuantitativeValue', minValue: 1, maxValue: 25, unitCode: 'DAY' },
-      transitTime: { '@type': 'QuantitativeValue', minValue: 1, maxValue: 5, unitCode: 'DAY' },
-    },
-  };
   const image = SHOP.siteUrl + '/' + p.src;
   return {
     '@context': 'https://schema.org',
@@ -157,12 +147,11 @@ export function productJSONLD(p) {
             availability: 'https://schema.org/InStock',
             itemCondition: 'https://schema.org/NewCondition',
             seller: { '@id': STORE_ID },
-            shippingDetails: { '@id': url + '#shipping' },
+            availableDeliveryMethod: 'https://schema.org/OnSitePickup',
             hasMerchantReturnPolicy: { '@id': url + '#returns' },
           },
         }))),
       },
-      shipping,
       { ...returns(), '@id': url + '#returns' },
       store(),
       person(),
@@ -191,6 +180,6 @@ export function printSummaryHTML(p) {
   const rows = SIZES.map((s) => `${s.label.replace(/[⁦⁩]/g, '')}: ${FINISHES.map((f) => `${f.label} ₪${priceOf(s.id, f.id).toLocaleString('en-US')}`).join(', ')}`);
   return `<div class="visually-hidden" id="nojs-summary">
       <p>${esc(describe(p))} הדפס צילום פיין ארט מאת אביתר ברקוביץ (Eviatar Berkovich), צולם בפילם, מודפס לפי הזמנה על נייר ארכיוני 320 גרם.</p>
-      <p>גדלים ומחירים: ${rows.join('. ')}. משלוח חינם בישראל.</p>
+      <p>גדלים ומחירים: ${rows.join('. ')}. ${PICKUP_NOTE}</p>
     </div>`;
 }

@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   SHOP, PRINTS, SLOTS, SIZES, FINISHES, BIO, DISCOUNTS, placeYear, priceOf, framePrice, formatILS,
-  sizeOf, finishOf, isFramed, isValidChoice, ltr, describe,
+  sizeOf, finishOf, isFramed, isValidChoice, ltr, describe, pickupOf,
 } from './prints.js';
 import { bioHTML, walkHTML, SECTIONS, infoMoreHTML, cartMoreHTML, printUrl, printMeta, HOME_META } from './content.js';
 
@@ -46,6 +46,24 @@ const LAND = { theta: -0.64, r: 8.5, yaw: 0.9, lookY: 1.63, aspect: 1.6 };
 const LAND_PHONE = { theta: -0.66, r: CAM_R + 1.2, lookTheta: -0.134 };
 const LANDING_END = S_MIN + 0.12;   // below this scroll position the visitor is on the home view
 const S_MAX = SLOTS.length - 1;   // scroll runs over wall positions; a stacked pair shares one
+// The walk loops, both ways and without end: after the last print the wall runs on to the title and
+// the first print again. One lap is PERIOD wall positions (the prints, then the stretch with the
+// title and the opening view). The ring is longer than a lap, so whatever stands along the walk
+// (prints, lamps, title, plants, sunlight) is shown at the copy of its lap nearest the visitor; the
+// copy it leaves and the one it takes are both far round the curve, out of sight (see rig()).
+// The wall title (vinyl lettering) sits just before print 1: its centre TITLE_AT radians from it.
+const TITLE_AT = -0.185;
+const TITLE_W = 2.0;
+// The last print hangs before the title with the same bare wall between them as between two prints
+// (SPACING less a print's width), so walking on from it the title and print 1 come round as soon
+// as the next print would.
+const PERIOD = S_MAX + (SPACING - GALLERY_LONG / 2 + TITLE_W / 2 - TITLE_AT * R_OUT) / SPACING;
+const LAP_FROM = S_MAX + 0.5 - PERIOD;   // a lap runs from just past the last print round to it again
+const lapOf = (s) => Math.floor((s - LAP_FROM) / PERIOD);
+const inLap = (s) => s - lapOf(s) * PERIOD;
+const LAPS = 50;            // laps of scrolling on either side of the start: more than anyone walks
+const WALK_ORDER = SLOTS.flat();   // every print in walking order (a stacked pair: upper, then lower)
+const mod = (a, n) => ((a % n) + n) % n;
 const STACK_LONG = 1.1;     // long edge of each print of a stacked pair while walking
 const STACK_GAP = 0.16;     // gap between the two prints of a stacked pair (metres)
 
@@ -108,6 +126,8 @@ const camPos = new THREE.Vector3();
 const camLook = new THREE.Vector3();
 const goalPos = new THREE.Vector3();
 const goalLook = new THREE.Vector3();
+let goalAngle = 0;    // the goal position's angle round the ring, counted on across laps
+let camAngle = 0;     // the camera's, likewise (it trails the goal by far less than a lap)
 
 scene.add(new THREE.HemisphereLight('#fff3df', '#8c7f70', 0.85));
 
@@ -408,6 +428,36 @@ scene.add(corridor);
 const WALL_TEX = {};   // the print wall's concrete maps, reused by the vinyl title
 await buildCorridor();
 
+// A rig holds what stands at one place of the lap: a group at the ring's centre, turned by whole laps
+// to the copy nearest the camera (updateRigs, every frame). baseS: its place in the lap (scroll units).
+const rigs = [];
+function rig(baseS, onMove) {
+  const g = new THREE.Group();
+  corridor.add(g);
+  const r = { g, base: baseS * STEP, lap: 0, onMove };
+  rigs.push(r);
+  return r;
+}
+// camAngle: the camera's angle round the ring, counted on across laps (not wrapped at 2π). The
+// camera looks on up the corridor and sees farther ahead than behind, so the swap points (half a lap
+// either side) are centred a print ahead of it: far round the curve ahead, and well behind it.
+const RIG_AHEAD = STEP;
+function updateRigs(camAngle) {
+  let moved = false;
+  for (const r of rigs) {
+    const lap = Math.round((camAngle + RIG_AHEAD - r.base) / (PERIOD * STEP));
+    if (lap === r.lap) continue;
+    r.lap = lap;
+    r.g.rotation.y = lap * PERIOD * STEP;
+    r.g.updateMatrixWorld(true);
+    r.onMove?.();
+    moved = true;
+  }
+  if (moved) invalidate();
+}
+// One rig per wall position: its print (or stacked pair), the print's shadow, its lamp and pool.
+const slotRigs = SLOTS.map((_, slot) => rig(slot, () => slotMoved(slot)));
+
 // A strip of curved wall centred on angle 0 (rotate it into place), for washes and shadows.
 function wallPatch(r, width, height, mat) {
   const len = width / r;
@@ -660,7 +710,7 @@ const exhibits = PRINTS.map((print, i) => {
   const group = new THREE.Group();
   group.position.copy(polar(theta, R_OUT - 0.035, HANG_Y));
   group.lookAt(0, HANG_Y, 0);
-  corridor.add(group);
+  slotRigs[print.slot].g.add(group);
 
   // The photograph is shown exactly as the file: its colour comes only from the emissive map at
   // full strength (lights, tone mapping and exposure don't touch it). Only in the raking Detail view
@@ -689,12 +739,11 @@ const exhibits = PRINTS.map((print, i) => {
   // Contact shadow sits on the curved wall itself.
   const shadow = wallPatch(R_OUT - 0.004, 1, 1, MAT.shadow.clone());
   shadow.rotation.y = theta;
-  corridor.add(shadow);
+  slotRigs[print.slot].g.add(shadow);
 
   const ex = {
     print, index: i, slot: print.slot, tier: print.tier || null, theta, group, photoMat, photoBias, shadow,
-    aspect: 1.5, built: null, lift: 0, liftGoal: 0, hover: 0, hoverGoal: 0, holder: new THREE.Group(),
-    gridPos: null, gridOuter: null,
+    rig: slotRigs[print.slot], aspect: 1.5, built: null, lift: 0, liftGoal: 0, holder: new THREE.Group(),
   };
   group.add(ex.holder);
 
@@ -719,14 +768,15 @@ function layoutExhibit(ex, longEdge = ex.tier ? STACK_LONG : GALLERY_LONG, finis
 }
 
 // Where the print hangs on the wall. Gallery: its own position along the corridor (a stacked pair
-// centred on the eye-level line, one above the other). Grid: its place in the cluster.
+// centred on the eye-level line, one above the other). Full screen: centred on the one spot of wall
+// the view faces, or sliding along the wall to or from it (screenOffset).
 function poseExhibit(ex) {
   const { outerH, depth, centreY } = ex.built;
   let theta = ex.theta;
   let y = HANG_Y;
-  if (state.mode === 'grid' && ex.gridPos) {
-    theta = GRID_THETA - ex.gridPos.x / R_OUT;     // seen from the corridor, larger angles lie to the left
-    y = GRID_Y + ex.gridPos.y - centreY;
+  if (state.mode === 'full') {
+    theta = screen.s * STEP + screenOffset(ex) / R_OUT - ex.rig.g.rotation.y;   // in its rig's turned frame
+    y = HANG_Y - centreY;
   } else if (ex.tier) {
     const off = STACK_GAP / 2 + outerH / 2;
     y = HANG_Y + (ex.tier === 'up' ? off : -off) - centreY;
@@ -742,10 +792,8 @@ function relayout(ex) {
   if (state.focused === ex.index) {
     const { size, finish } = state.choice[ex.print.id];
     layoutExhibit(ex, sizeOf(size).long / 100, finish);
-  } else if (state.mode === 'grid') {
-    layoutExhibit(ex, gridLongEdge(ex));
-    ex.gridOuter = { w: ex.built.outerW, h: ex.built.outerH };
-    layoutGrid();
+  } else if (state.mode === 'full') {
+    layoutExhibit(ex, GALLERY_LONG);   // one at a time: the pairs' prints hang at full gallery size too
   } else {
     layoutExhibit(ex);
   }
@@ -794,9 +842,11 @@ function applyPhoto(ex, img, level) {
 const photoQueue = { running: 0, max: COARSE ? 2 : 4 };
 function loadNextPhotos() {
   while (photoQueue.running < photoQueue.max) {
-    const here = state.focused !== null ? exhibits[state.focused].slot : Math.max(0, state.scrollS);
-    // Prints ahead (to the left) count a little nearer than those behind.
-    const dist = (ex) => Math.abs(ex.slot - here) - (ex.slot > here ? 0.3 : 0) + (ex.tier === 'bottom' ? 0.01 : 0);
+    const here = state.focused !== null ? exhibits[state.focused].slot
+      : state.mode === 'full' ? exhibits[screenPrint(0)].slot : Math.max(0, inLap(state.scrollS));
+    // Round the loop, prints ahead (to the left) counting a little nearer than those behind.
+    const rel = (ex) => { const d = mod(ex.slot - here, PERIOD); return d > PERIOD / 2 ? d - PERIOD : d; };
+    const dist = (ex) => Math.abs(rel(ex)) - (rel(ex) > 0 ? 0.3 : 0) + (ex.tier === 'bottom' ? 0.01 : 0);
     const ex = exhibits.filter((e) => !e.galleryRequested).sort((a, b) => dist(a) - dist(b))[0];
     if (!ex) return;
     ex.galleryRequested = true;
@@ -861,12 +911,12 @@ function reveal() {
 /* ---------- How to move on (styles.css .intro) ---------- */
 // Over the opening view once the gallery has landed: "scroll to continue" with a finger showing the
 // way. Gone for good after the first scroll, swipe, wheel, key that moves, click or tap, or once the
-// visitor opens a print or the grid; never shown when the page opens on a print.
+// visitor opens a print or the full-screen view; never shown when the page opens on a print.
 const intro = $('.intro');
 let hintDone = false;
 function showHint() {
   if (hintDone) return;
-  if (state.focused !== null || state.mode !== 'gallery' || state.scrollS > S_MIN + 0.01) { endHint(); return; }
+  if (state.focused !== null || state.mode !== 'gallery' || Math.abs(state.scrollS - S_MIN) > 0.01) { endHint(); return; }
   intro.classList.add('is-on');
 }
 function endHint() {
@@ -915,6 +965,7 @@ const FRONT_Z = HEAD_FWD + 0.095; // front bezel along the head's axis
 const POOL_OPACITY = 0.3;       // painted warm pool on the wall, only under the active lamp
 const BEAM_OPACITY = 0.32;      // peak alpha of the visible beam
 const FOCUS_DIM = 0.6;          // an open print gets 60% of the spot, so the photograph keeps its colour
+const SCREEN_DIM = 0.4;         // full screen: the view is close to the wall, so the spot and its pool are dimmed
 const LAMP_FADE_OUT = 6;        // per second
 const LAMP_FADE_IN = 3;         // per second
 let lampLevel = 1;
@@ -1032,7 +1083,7 @@ const lamps = [];
     glow.visible = false;
     head.add(glow);
     fixture.add(head);
-    corridor.add(fixture);
+    slotRigs[slot].g.add(fixture);
 
     // Beam cone from the bezel to (past) the wall; depth clips it where it meets the wall.
     fixture.updateWorldMatrix(true, true);
@@ -1061,10 +1112,10 @@ const lamps = [];
     pool.position.y = HANG_Y + 0.2;
     pool.renderOrder = 1;
     pool.visible = false;
-    corridor.add(pool);
+    slotRigs[slot].g.add(pool);
 
     const lamp = {
-      slot, level: 0, bulb, refl, glow, beam, pool,
+      slot, rig: slotRigs[slot], level: 0, bulb, refl, glow, beam, pool,
       pos: head.localToWorld(new THREE.Vector3(0, 0, FRONT_Z - 0.03)),   // the bulb
       aim,
     };
@@ -1073,21 +1124,25 @@ const lamps = [];
   });
 }
 
-// Which print's lamp should be on: the open print, else the print in front; none at the landing.
-// Hand-off has a little hysteresis, so scrolling back and forth near the midpoint between two prints
-// doesn't toggle their lamps on and off.
+// Which print's lamp should be on: the open print, else the print in front (full screen: the lamp over
+// the spot the view faces); none at the opening view or on the stretch with the title. Hand-off has a
+// little hysteresis, so scrolling back and forth near the midpoint between two prints doesn't toggle
+// their lamps on and off.
 let lampFor = -1;
 function activeLamp() {
   if (state.focused !== null) return (lampFor = PRINTS[state.focused].slot);
-  if (state.mode === 'grid' || state.scrollS < LANDING_END) return (lampFor = -1);
-  const s = THREE.MathUtils.clamp(state.scrollS, 0, S_MAX);
+  if (state.mode === 'full') return (lampFor = screen.slot);
+  const u = inLap(state.scrollS);
+  if (u < LANDING_END) return (lampFor = -1);
+  const s = THREE.MathUtils.clamp(u, 0, S_MAX);
   if (lampFor < 0 || Math.abs(s - lampFor) > 0.6) lampFor = THREE.MathUtils.clamp(Math.round(s), 0, S_MAX);
   return lampFor;
 }
 
 function updateLamps(dt) {
   const active = activeLamp();
-  lampLevel += ((state.focused === null ? 1 : FOCUS_DIM) - lampLevel) * (reduceMotion ? 1 : 1 - Math.exp(-dt * 4));
+  const level = state.focused !== null ? FOCUS_DIM : state.mode === 'full' ? SCREEN_DIM : 1;
+  lampLevel += (level - lampLevel) * (reduceMotion ? 1 : 1 - Math.exp(-dt * 4));
   // Strictly one at a time: everything else fades to zero before the active lamp starts to rise.
   let othersOn = false;
   for (const L of lamps) {
@@ -1108,24 +1163,28 @@ function updateLamps(dt) {
     L.refl.emissiveIntensity = 0.55 * k;
     L.glow.visible = on; L.glow.material.opacity = k;
     L.beam.visible = on; L.beam.material.uniforms.uOpacity.value = BEAM_OPACITY * k * lampLevel;
-    L.pool.visible = on; L.pool.material.opacity = POOL_OPACITY * k;
+    L.pool.visible = on; L.pool.material.opacity = POOL_OPACITY * k * lampLevel;
   }
   if (lit) {
-    if (!spot.position.equals(lit.pos) || !spot.target.position.equals(lit.aim)) renderer.shadowMap.needsUpdate = true;
-    spot.position.copy(lit.pos);
-    spot.target.position.copy(lit.aim);
+    // The lamp's bulb and aim in the room: turned with its rig.
+    const turn = lit.rig.g.rotation.y; const up = new THREE.Vector3(0, 1, 0);
+    const pos = lit.pos.clone().applyAxisAngle(up, turn); const aim = lit.aim.clone().applyAxisAngle(up, turn);
+    if (!spot.position.equals(pos) || !spot.target.position.equals(aim)) renderer.shadowMap.needsUpdate = true;
+    spot.position.copy(pos);
+    spot.target.position.copy(aim);
     spot.intensity = LAMP_POWER * lampLevel * THREE.MathUtils.smoothstep(lit.level, 0, 1);
   } else {
     spot.intensity = 0;
   }
   // Still fading (a frame to draw) or settled.
-  const settled = lamps.every((L) => L.level === 0 || L.level === 1) && Math.abs(lampLevel - (state.focused === null ? 1 : FOCUS_DIM)) < 1e-4;
+  const settled = lamps.every((L) => L.level === 0 || L.level === 1) && Math.abs(lampLevel - level) < 1e-4;
   return !settled;
 }
 
 // Exhibition title on the wall right of the first print, in white vinyl lettering, set like the
 // reference: two solid lines and an outlined word stepped in below them.
-const WALL_TITLE = { theta: angleOf(0) - 0.185, w: 2.0, h: 1.3, y: 2.12 };
+const WALL_TITLE = { theta: angleOf(0) + TITLE_AT, w: TITLE_W, h: 1.3, y: 2.12 };
+let wallTitle = null;   // its rig (hidden in the full-screen view, where only the print hangs on the wall)
 {
   const PX = 1000;   // canvas pixels per metre
   const W = Math.round(WALL_TITLE.w * PX); const H = Math.round(WALL_TITLE.h * PX);
@@ -1167,9 +1226,9 @@ const WALL_TITLE = { theta: angleOf(0) - 0.185, w: 2.0, h: 1.3, y: 2.12 };
   // own bump and colour maps are re-mapped onto this patch so every pinhole, seam and cold-joint ridge
   // lines up with the wall around the letters.
   const r = R_OUT - 0.008; const len = WALL_TITLE.w / r;
+  const k = WALL_TEX.outer.reps / (2 * Math.PI);
   const onWall = (src) => {
     const m = src.clone(); m.needsUpdate = true;
-    const k = WALL_TEX.outer.reps / (2 * Math.PI);
     m.repeat.set(k * len, WALL_TITLE.h / ROOM_H);
     m.offset.set(k * (WALL_TITLE.theta - len / 2), (WALL_TITLE.y - WALL_TITLE.h / 2) / ROOM_H);
     return m;
@@ -1184,7 +1243,12 @@ const WALL_TITLE = { theta: angleOf(0) - 0.185, w: 2.0, h: 1.3, y: 2.12 };
   title.rotation.y = WALL_TITLE.theta;
   title.position.y = WALL_TITLE.y;
   title.renderOrder = 2;
-  corridor.add(title);
+  // On another lap the title sits on another stretch of concrete: its relief and mottling follow.
+  const titleRig = rig(WALL_TITLE.theta / STEP, () => {
+    for (const m of [mat.bumpMap, mat.aoMap]) m.offset.x = k * (WALL_TITLE.theta + titleRig.g.rotation.y - len / 2);
+  });
+  titleRig.g.add(title);
+  wallTitle = titleRig.g;
 }
 
 // One sun for the whole building. Because the inner wall curves, every window meets it at a
@@ -1201,7 +1265,9 @@ const SUN_DIR = new THREE.Vector3(
   // Window openings (never drawn: from the corridor they're always out of view; only the sunlight
   // they throw on the floor is). Types: [columns, rows, width, sill height, height].
   const TYPES = [[3, 4, 1.5, 0.85, 2.7], [2, 3, 1.15, 0.95, 2.4], [4, 5, 1.8, 0.7, 2.9], [3, 3, 1.4, 1.1, 2.2], [2, 5, 1.0, 0.75, 2.8]];
-  for (let i = -2; i <= S_MAX + 2; i++) {
+  // One lap's windows, a print apart; the lap isn't a whole number of prints long, so the gap where
+  // one lap's run meets the next is a little longer (never shorter, so no two overlap).
+  for (let i = -2; i <= PERIOD - 3; i++) {
     const th = angleOf(i) - WINDOW_LEAD;
     const [cols, rows, W, sill, H] = TYPES[Math.floor(rnd() * TYPES.length)];
     const facing = Math.cos(th - SUN_AZIMUTH);            // how squarely the sun meets this window
@@ -1243,7 +1309,7 @@ const SUN_DIR = new THREE.Vector3(
       blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
     }));
     patch.renderOrder = 1;
-    corridor.add(patch);
+    rig(th / STEP).g.add(patch);
   }
 }
 
@@ -1278,7 +1344,7 @@ function place(obj, theta, r, faceOut, turn = 0, name = 'decor') {
   obj.lookAt(t.x, 0, t.z);
   obj.rotateY(turn);
   obj.traverse((o) => { if (o.isMesh) decor.push(o); });
-  corridor.add(obj);
+  rig(theta / STEP).g.add(obj);
   return obj;
 }
 
@@ -1740,8 +1806,7 @@ function setView(home, ex) {
       // The print before it (the visitor swiped from one print to the next) goes back to its wall.
       for (const e of exhibits) if (e !== ex && e.holder.parent === homeHang) { e.group.add(e.holder); relayout(e); }
       homeHang.add(ex.holder);              // the print leaves the gallery for the black product view
-      ex.holder.position.z = ex.lift = ex.hover = ex.hoverGoal = 0;
-      ex.holder.scale.setScalar(1);
+      ex.holder.position.z = ex.lift = 0;
       MAT.glass.visible = false;            // nothing in front of the image: it shows exactly as the file
       activeScene = homeScene;
     } else {
@@ -1760,116 +1825,139 @@ function setView(home, ex) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Grid view: the same prints, frames and room, salon-hung on one stretch of the print wall */
+/* Full-screen view: one print at a time on the wall straight ahead, as large as the screen allows */
 /* ------------------------------------------------------------------ */
 
-// Layout after the reference (grid wall.jpeg). Every row meets one shared vertical line: prints left
-// of it run outward to the left, prints right of it outward to the right. The top row stands on a
-// common bottom line, the rows below hang from a common top line, and the last print hangs under the
-// one above it. Numbers are image heights in metres (each print keeps its gallery frame); widths follow
-// each image's own aspect. Reading order is left to right, top to bottom; the stacked pairs stay one
-// above the other. The cluster hangs on the concrete print wall midway down the corridor and the
-// camera stands in the corridor facing it square on.
-const GRID_H = 0.42;
-const GRID_BIG = 0.56;
-const GRID_SMALL = 0.34;
-const GRID_TALL = 0.52;      // the portrait print in the top row
-const GRID_GAP = 0.06;       // between frames
-const GRID_Y = 1.72;         // height of the cluster's centre on the wall
-const GRID_THETA = angleOf(S_MAX / 2);
-const GRID_ROWS = [
-  { align: 'bottom', left: [['02', GRID_BIG], ['01', GRID_TALL]], right: [['03', GRID_H]] },
-  { align: 'top', left: [['05-up', GRID_H], ['04', GRID_H]], right: [['06-up', GRID_H], ['07', GRID_H]] },
-  { align: 'top', left: [['05-bottom', GRID_H], ['08', GRID_SMALL]], right: [['06-bottom', GRID_H], ['09', GRID_H]] },
-  { align: 'top', left: [['11', GRID_BIG], ['10', GRID_SMALL]], right: [['12', GRID_H]] },
-  { align: 'hang', right: [['13', GRID_H]] },
-];
-const GRID_HOVER_SCALE = 0.07;   // a hovered print grows 7% and comes off the wall
-const GRID_HOVER_LIFT = 0.05;
-const gridBox = { w: 3, h: 3 };
-
-// Prints not named in GRID_ROWS (e.g. added later) go in extra rows at the bottom.
-const gridRows = (() => {
-  const named = new Set(GRID_ROWS.flatMap((r) => [...(r.left || []), ...(r.right || [])].map(([id]) => id)));
-  const rows = [...GRID_ROWS];
-  const extra = PRINTS.filter((p) => !named.has(p.id)).map((p) => [p.id, GRID_H]);
-  for (let k = 0; k < extra.length; k += 4) rows.push({ align: 'top', left: extra.slice(k, k + 2).reverse(), right: extra.slice(k + 2, k + 4) });
-  return rows;
-})();
-const gridHeight = new Map(gridRows.flatMap((r) => [...(r.left || []), ...(r.right || [])]));
-const gridLongEdge = (ex) => {
-  const h = gridHeight.get(ex.print.id) || GRID_H;
-  return ex.aspect >= 1 ? h * ex.aspect : h;
+// The view faces one spot of the print wall (where the visitor was), lit by that spot's lamp, and one
+// print hangs there. The arrows, a sideways swipe or the arrow keys slide it along the wall and the
+// next one in from the other side. Walking order, looping: after the last print comes the first.
+const SCREEN_SLIDE = 0.65;     // seconds for one print to slide out and the next in
+const screen = {
+  s: 0,          // the spot: the wall position the view faces, in scroll units (counted on across laps)
+  slot: 0,       // that wall position, whose lamp lights the spot
+  n: 0,          // the print on show is WALK_ORDER[n mod N]
+  drag: 0,       // -1..1: how far the next (+) or the previous (-) print has come in
+  anim: null,    // { from, to, t0, dur } while sliding
+  halfW: 1.5,    // half the width of wall in view at the spot (metres)
 };
+const screenStatus = $('#screen-status');
+const screenPrint = (k = 0) => WALK_ORDER[mod(screen.n + k, WALK_ORDER.length)];
 
-// Places every print of the cluster from its framed size at grid scale (ex.gridOuter).
-function layoutGrid() {
-  const byId = new Map(exhibits.map((ex) => [ex.print.id, ex]));
-  const placed = [];
-  let line = 0;               // top edge of the next hanging row
-  for (const row of gridRows) {
-    const items = [];
-    const run = (list, dir) => {
-      let x = (dir * GRID_GAP) / 2;
-      for (const [id] of list || []) {
-        const ex = byId.get(id);
-        if (!ex || !ex.gridOuter) continue;
-        const { w, h } = ex.gridOuter;
-        items.push({ ex, w, h, x: x + (dir * w) / 2 });
-        x += dir * (w + GRID_GAP);
-      }
-    };
-    run(row.left, -1);
-    run(row.right, 1);
-    if (!items.length) continue;
-    if (row.align === 'bottom') {
-      for (const q of items) q.y = GRID_GAP + q.h / 2;
-    } else if (row.align === 'hang') {
-      for (const q of items) {
-        const above = placed.filter((o) => Math.abs(o.x - q.x) < (o.w + q.w) / 2);
-        const bottom = above.length ? Math.min(...above.map((o) => o.y - o.h / 2)) : line;
-        q.y = bottom - GRID_GAP - q.h / 2;
-      }
-    } else {
-      for (const q of items) q.y = line - q.h / 2;
-      line -= Math.max(...items.map((q) => q.h)) + GRID_GAP;
-    }
-    placed.push(...items);
-  }
-  if (!placed.length) return;
-  const minX = Math.min(...placed.map((q) => q.x - q.w / 2));
-  const maxX = Math.max(...placed.map((q) => q.x + q.w / 2));
-  const minY = Math.min(...placed.map((q) => q.y - q.h / 2));
-  const maxY = Math.max(...placed.map((q) => q.y + q.h / 2));
-  gridBox.w = maxX - minX; gridBox.h = maxY - minY;
-  const cx = (minX + maxX) / 2; const cy = (minY + maxY) / 2;
-  for (const q of placed) {
-    q.ex.gridPos = { x: q.x - cx, y: q.y - cy };
-    if (state.focused !== q.ex.index) poseExhibit(q.ex);
-  }
+// Along the wall from the spot (metres; + is toward the next print, which lies to the viewer's left).
+function screenOffset(ex) {
+  const D = screen.halfW + 0.85;    // far enough to be out of view
+  if (ex.index === screenPrint(0)) return -screen.drag * D;
+  const dir = Math.sign(screen.drag);
+  if (dir && ex.index === screenPrint(dir)) return (dir - screen.drag) * D;
+  return 0;
 }
 
-// Square on to the cluster from inside the corridor. The camera can't back up past the inner wall,
-// so where the cluster wouldn't fit (tall phone screens) the lens widens instead; a flat wall seen
-// straight on doesn't distort.
-function gridGoal() {
-  const top = isNarrow() ? 64 : 80;             // px taken by the top bar and the view switch
-  const bottom = 28;
-  const hFrac = (view.h - top - bottom) / view.h;
-  const wFill = isNarrow() ? 0.94 : 0.86;
-  const need = (t) => Math.max(gridBox.h / (2 * t * hFrac * 0.92), gridBox.w / (2 * t * camera.aspect * wFill));
+// Only the print on show (and, while sliding, the one coming in) hangs on the wall.
+function screenShow() {
+  const on = new Set([screenPrint(0)]);
+  const dir = Math.sign(screen.drag);
+  if (dir) on.add(screenPrint(dir));
+  wallTitle.visible = state.mode !== 'full';
+  for (const ex of exhibits) {
+    const shown = state.mode !== 'full' || on.has(ex.index);
+    ex.group.visible = shown; ex.shadow.visible = shown;
+    if (shown && state.mode === 'full' && state.focused !== ex.index) poseExhibit(ex);
+  }
+  invalidate();
+}
+// A wall position's rig took another lap: its prints' place at the spot is measured in the rig's frame.
+function slotMoved(slot) {
+  if (state.mode !== 'full') return;
+  for (const i of SLOTS[slot]) if (state.focused !== i) poseExhibit(exhibits[i]);
+}
+
+// The free area for the print: under the top bar, between the arrows (styles.css .screen-nav).
+function screenArea() {
+  const narrow = isNarrow();
+  const top = narrow ? 64 : 80; const bottom = narrow ? 24 : 32; const side = narrow ? 50 : 100;
+  return { hFrac: (view.h - top - bottom) / view.h, wFrac: (view.w - 2 * side) / view.w, shift: (top - bottom) / 2 };
+}
+const SCREEN_FILL = 0.94;
+function screenDist(ex, t, area) {
+  const { outerW, outerH, depth } = ex.built;
+  return Math.max(outerH / (2 * t * area.hFrac * SCREEN_FILL), outerW / (2 * t * camera.aspect * area.wFrac * SCREEN_FILL)) + depth;
+}
+// Square on to the spot, at the distance that fits the print on show (blending to the next one's while
+// it slides in). The camera can't back up past the inner wall: where a print wouldn't fit that way
+// (tall phone screens), the lens widens instead; a flat print seen straight on doesn't distort.
+function screenGoal() {
+  const area = screenArea();
+  const cur = exhibits[screenPrint(0)];
+  const dir = Math.sign(screen.drag);
+  const distAt = (t) => {
+    const d = screenDist(cur, t, area);
+    return dir ? d + (screenDist(exhibits[screenPrint(dir)], t, area) - d) * Math.abs(screen.drag) : d;
+  };
   const maxDist = R_OUT - R_IN - 0.7;
   let t = Math.tan(THREE.MathUtils.degToRad(baseFov() / 2));
-  let dist = need(t);
+  let dist = distAt(t);
   if (dist > maxDist) { t *= dist / maxDist; dist = maxDist; }
   const fov = THREE.MathUtils.radToDeg(2 * Math.atan(t));
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
-  const shift = (((top - bottom) / 2) / view.h) * 2 * t * dist;   // centre in the free band
-  goalLook.copy(polar(GRID_THETA, R_OUT, GRID_Y + shift));
-  goalPos.copy(polar(GRID_THETA, R_OUT - dist, GRID_Y + shift));
+  const shift = (area.shift / view.h) * 2 * t * dist;   // centre the print in the free band
+  const theta = screen.s * STEP;
+  goalLook.copy(polar(theta, R_OUT, HANG_Y + shift));
+  goalPos.copy(polar(theta, R_OUT - dist, HANG_Y + shift));
+  goalAngle = theta;
+  screen.halfW = dist * t * camera.aspect;
 }
 
-/* View mode: gallery (walk the corridor) <-> grid (every print hung together on one stretch of wall). */
+// Start at the wall position the visitor is at (at the opening view: the first print's).
+function screenFrom(s) {
+  const u = inLap(s);
+  const slot = u < LANDING_END ? 0 : THREE.MathUtils.clamp(Math.round(u), 0, S_MAX);
+  Object.assign(screen, { slot, s: lapOf(s) * PERIOD + slot, n: WALK_ORDER.indexOf(SLOTS[slot][0]), drag: 0, anim: null });
+}
+function announce() {
+  const p = PRINTS[screenPrint(0)];
+  screenStatus.textContent = `${p.title}, ${mod(screen.n, WALK_ORDER.length) + 1} מתוך ${WALK_ORDER.length}`;
+}
+// Show print i (the one just closed, for instance), without sliding.
+function screenShowPrint(i) {
+  screen.n += mod(WALK_ORDER.indexOf(i) - screen.n, WALK_ORDER.length);
+  screen.drag = 0; screen.anim = null;
+  screenShow();
+}
+// Slide to the next (+1) or previous (-1) print, or back (0) after a swipe that didn't go far enough.
+const easeInOut = (k) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
+function slideTo(to) {
+  if (reduceMotion) { screen.drag = to; screenArrive(); return; }
+  screen.anim = { from: screen.drag, to, t0: performance.now(), dur: SCREEN_SLIDE * 1000 * Math.max(0.35, Math.abs(to - screen.drag)) };
+}
+function screenArrive() {
+  const d = Math.round(screen.drag);
+  screen.n += d;
+  screen.drag = 0; screen.anim = null;
+  screenShow();
+  if (d) announce();
+}
+function screenSettle() {
+  if (!screen.anim) return;
+  screen.drag = screen.anim.to;
+  screenArrive();
+}
+function screenStep(dir) {
+  if (state.mode !== 'full' || state.focused !== null) return;
+  screenSettle();
+  slideTo(dir);
+}
+// Each frame while sliding. Returns whether the picture changes.
+function screenTick(now) {
+  if (!screen.anim) return false;
+  const { from, to, t0, dur } = screen.anim;
+  const k = Math.min(1, (now - t0) / dur);
+  screen.drag = from + (to - from) * easeInOut(k);
+  if (k >= 1) screenArrive(); else screenShow();
+  return true;
+}
+$$('[data-step]').forEach((b) => b.addEventListener('click', () => screenStep(Number(b.dataset.step))));
+
+/* View mode: gallery (walk the corridor) <-> full screen (one print at a time). */
 state.mode = 'gallery';
 const modeBtns = $$('[data-mode]');
 let galleryScroll = 0;
@@ -1884,10 +1972,12 @@ function setMode(mode) {
   const token = ++viewToken;
   const swap = () => {
     if (token !== viewToken) return;
-    if (mode === 'grid') galleryScroll = scrollY;
+    if (mode === 'full') { galleryScroll = scrollY; screenFrom(state.scrollS); }
     state.mode = mode;
-    document.body.classList.toggle('is-grid', mode === 'grid');
+    document.body.classList.toggle('is-full', mode === 'full');
     for (const ex of exhibits) relayout(ex);     // re-hang every print for this view
+    screenShow();
+    if (mode === 'full') announce();
     if (mode === 'gallery') {
       scrollTo({ top: galleryScroll, behavior: 'instant' });
       readScroll();
@@ -1929,13 +2019,9 @@ function walkPose(s, pos, look) {
 }
 const yawOf = (from, to) => Math.atan2(to.x - from.x, to.z - from.z);
 
-// Before print 1 the camera glides from the landing pose to print 1's walking pose in a straight
-// line, always forward (the landing stands behind it), turning steadily one way as it goes.
-function walkGoal(s) {
-  if (s >= 0) { walkPose(s, goalPos, goalLook); return; }
-  const u = THREE.MathUtils.smoothstep(s, S_MIN, 0);
-  const p1 = new THREE.Vector3(); const l1 = new THREE.Vector3();
-  walkPose(0, p1, l1);
+// The opening view (desktop: LAND, phones: LAND_PHONE): where the camera stands, its heading, the
+// distance to the wall point it looks at and that point's height.
+function landingView() {
   let p0; let yaw0; let d0; let y0;
   if (isNarrow()) {
     p0 = polar(LAND_PHONE.theta, LAND_PHONE.r, EYE_Y);
@@ -1948,10 +2034,32 @@ function walkGoal(s) {
     const b = p0.x * dx + p0.z * dz;
     d0 = -b + Math.sqrt(b * b - (p0.x * p0.x + p0.z * p0.z - R_OUT * R_OUT));
   }
-  const yaw1 = yawOf(p1, l1); const d1 = Math.hypot(l1.x - p1.x, l1.z - p1.z);
-  goalPos.lerpVectors(p0, p1, u);
-  const yaw = THREE.MathUtils.lerp(yaw0, yaw1, u); const d = THREE.MathUtils.lerp(d0, d1, u);
-  goalLook.set(goalPos.x + Math.sin(yaw) * d, THREE.MathUtils.lerp(y0, l1.y, u), goalPos.z + Math.cos(yaw) * d);
+  return { p0, yaw0, d0, y0 };
+}
+const nearAngle = (ref, a) => ref + Math.atan2(Math.sin(a - ref), Math.cos(a - ref));   // a, within half a turn of ref
+
+// Scroll position s, on any lap: that lap's pose, turned round the ring by whole laps.
+function walkGoal(s) {
+  const lap = lapOf(s); const u = s - lap * PERIOD;
+  lapGoal(u);
+  const turn = lap * PERIOD * STEP;
+  goalAngle = nearAngle(u * STEP, Math.atan2(goalPos.x, goalPos.z)) + turn;
+  if (turn) { goalPos.applyAxisAngle(UP, turn); goalLook.applyAxisAngle(UP, turn); }
+}
+// One lap, u from LAP_FROM (just past the last print) on: the walk turns into the opening view (wall
+// title in full) by S_MIN; from there the camera glides in a straight line to print 1's walking pose,
+// always forward (the opening view stands behind it), turning steadily one way; then it walks on.
+function lapGoal(u) {
+  if (u >= 0) { walkPose(u, goalPos, goalLook); return; }
+  const { p0, yaw0, d0, y0 } = landingView();
+  const p1 = new THREE.Vector3(); const l1 = new THREE.Vector3();
+  let k;     // 0 at the opening view, 1 on the walk
+  if (u >= S_MIN) { walkPose(0, p1, l1); k = THREE.MathUtils.smoothstep(u, S_MIN, 0); }
+  else { walkPose(u, p1, l1); k = 1 - THREE.MathUtils.smoothstep(u, LAP_FROM, S_MIN); }
+  const yaw1 = nearAngle(yaw0, yawOf(p1, l1)); const d1 = Math.hypot(l1.x - p1.x, l1.z - p1.z);
+  goalPos.lerpVectors(p0, p1, k);
+  const yaw = THREE.MathUtils.lerp(yaw0, yaw1, k); const d = THREE.MathUtils.lerp(d0, d1, k);
+  goalLook.set(goalPos.x + Math.sin(yaw) * d, THREE.MathUtils.lerp(y0, l1.y, k), goalPos.z + Math.cos(yaw) * d);
 }
 
 // Share of the screen left for the artwork beside the panel (desktop) or above the sheet (phone).
@@ -1991,9 +2099,10 @@ function exhibitFrame(i) {
     const centre = homeHang.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, ex.built.centreY, 0));
     return { ex, n: new THREE.Vector3(0, 0, 1), right: new THREE.Vector3(1, 0, 0), centre };
   }
-  const n = inward(ex.theta);
+  const at = ex.group.getWorldPosition(new THREE.Vector3());
+  const n = inward(Math.atan2(at.x, at.z));
   const right = new THREE.Vector3().crossVectors(n.clone().negate(), UP).normalize();
-  const centre = ex.group.position.clone().add(new THREE.Vector3(0, ex.built.centreY, 0));
+  const centre = at.add(new THREE.Vector3(0, ex.built.centreY, 0));
   return { ex, n, right, centre };
 }
 
@@ -2123,11 +2232,13 @@ function detailGoal(i) {
   }
 }
 
-// Gallery lens: the base fov while walking, widening toward the landing (desktop only).
+// Gallery lens: the base fov while walking, widening toward the opening view (desktop only), coming
+// to it from print 1 or from the last print.
 function setWalkFov(s) {
   let t = Math.tan(THREE.MathUtils.degToRad(baseFov() / 2));
   if (!isNarrow()) {
-    const land = 1 - THREE.MathUtils.smoothstep(s, S_MIN, 0);
+    const u = inLap(s);
+    const land = u >= S_MIN ? 1 - THREE.MathUtils.smoothstep(u, S_MIN, 0) : THREE.MathUtils.smoothstep(u, LAP_FROM, S_MIN);
     const landT = (Math.tan(THREE.MathUtils.degToRad(48 / 2)) * LAND.aspect) / camera.aspect;
     t += (landT - t) * land;
   }
@@ -2137,7 +2248,7 @@ function setWalkFov(s) {
 
 function computeGoal() {
   if (state.focused === null) {
-    if (state.mode === 'grid') { gridGoal(); return; }
+    if (state.mode === 'full') { screenGoal(); return; }
     setWalkFov(state.scrollS); walkGoal(state.scrollS); return;
   }
   if (Math.abs(camera.fov - baseFov()) > 0.01) { camera.fov = baseFov(); camera.updateProjectionMatrix(); }
@@ -2148,6 +2259,20 @@ function computeGoal() {
 // Scroll distance per print, from the 3D view's height (which ignores the address bar), so the walk
 // never jumps when the bar slides in or out mid-scroll.
 const pxPerPrint = () => SCROLL_PER_PRINT * view.h;
+// The page scrolls over LAPS laps on either side of the opening view, which sits mid-track.
+const yOf = (s) => (LAPS * PERIOD + s - S_MIN) * pxPerPrint();
+const sOf = (y) => S_MIN + y / pxPerPrint() - LAPS * PERIOD;
+// The copy of wall position `slot` nearest scroll position s.
+const nearestSlot = (slot, s = state.scrollS) => slot + PERIOD * Math.round((s - slot) / PERIOD);
+// The places the walk stops at, in order: each lap's opening view, then its prints. d = 0: the stop
+// nearest s; 1: the one after it; -1: the one before.
+function stopNear(s, d = 0) {
+  const lap = lapOf(s); const stops = [];
+  for (let k = lap - 1; k <= lap + 1; k++) { stops.push(k * PERIOD + S_MIN); for (let i = 0; i <= S_MAX; i++) stops.push(k * PERIOD + i); }
+  let best = 0;
+  stops.forEach((x, j) => { if (Math.abs(x - s) < Math.abs(stops[best] - s)) best = j; });
+  return stops[best + d];
+}
 let sized = false;
 function resize() {
   const w = canvas.clientWidth || innerWidth; const h = canvas.clientHeight || innerHeight;
@@ -2158,10 +2283,10 @@ function resize() {
   camera.aspect = w / h;
   camera.fov = baseFov();
   camera.updateProjectionMatrix();
-  $('.scroll-track').style.height = `${(S_MAX - S_MIN) * pxPerPrint() + h}px`;
+  $('.scroll-track').style.height = `${2 * LAPS * PERIOD * pxPerPrint() + h}px`;
   // Rotation: stay at the same place in the walk.
   if (state.focused === null && state.mode === 'gallery' && document.documentElement.scrollHeight > h) {
-    scrollTo({ top: (state.scrollS - S_MIN) * pxPerPrint(), behavior: 'instant' });
+    scrollTo({ top: yOf(state.scrollS), behavior: 'instant' });
   }
   invalidate();
 }
@@ -2170,15 +2295,16 @@ new ResizeObserver(() => resize()).observe(canvas);
 resize();
 
 function readScroll() {
-  state.scrollS = THREE.MathUtils.clamp(S_MIN + scrollY / pxPerPrint(), S_MIN, S_MAX);
+  state.scrollS = sOf(scrollY);
 }
 addEventListener('scroll', () => {
   if (state.focused === null && state.mode === 'gallery') readScroll();
-  if (!hintDone && scrollY > 4) endHint();
+  if (!hintDone && Math.abs(scrollY - yOf(S_MIN)) > 4) endHint();
 }, { passive: true });
 
-function scrollToPrint(i, smooth = !reduceMotion) {
-  scrollTo({ top: (i - S_MIN) * pxPerPrint(), behavior: smooth ? 'smooth' : 'instant' });
+// s: a scroll position, on any lap.
+function scrollToPrint(s, smooth = !reduceMotion) {
+  scrollTo({ top: yOf(s), behavior: smooth ? 'smooth' : 'instant' });
 }
 
 addEventListener('pointermove', (e) => {
@@ -2238,6 +2364,7 @@ const clock = new THREE.Clock();
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
   pointerSmooth.lerp(pointer, reduceMotion ? 0 : 1 - Math.exp(-dt * 2));
+  const sliding = state.mode === 'full' && screenTick(performance.now());
   computeGoal();
   updateLens(dt);
 
@@ -2253,12 +2380,18 @@ function frame() {
     look.y -= pointerSmooth.y * 0.15;
   }
   camera.lookAt(look);
+  // Everything along the walk at the copy of its lap nearest the camera.
+  if (activeScene === scene) {
+    const raw = Math.atan2(camPos.x, camPos.z);
+    camAngle = raw + 2 * Math.PI * Math.round((goalAngle - raw) / (2 * Math.PI));
+    updateRigs(camAngle);
+  }
 
   // One lamp at a time: the print in front (or the open print); all off at the landing.
-  let animating = updateLamps(dt);
+  let animating = updateLamps(dt) || sliding;
 
   for (const ex of exhibits) {
-    if (Math.abs(ex.liftGoal - ex.lift) > 1e-4 || Math.abs(ex.hoverGoal - ex.hover) > 1e-4) animating = true;
+    if (Math.abs(ex.liftGoal - ex.lift) > 1e-4) animating = true;
     // Paper tooth only on the open print in Detail: elsewhere the lamp must not touch the image, and
     // fine bump noise shimmers when minified far down the room.
     const tooth = ex.index === state.focused && state.preview === 'detail';
@@ -2266,9 +2399,7 @@ function frame() {
     ex.photoMat.bumpScale = tooth ? 0.25 : 0;
     ex.photoMat.specularIntensity = tooth ? 0.15 : 0;
     ex.lift += (ex.liftGoal - ex.lift) * (reduceMotion ? 1 : 1 - Math.exp(-dt * 6));
-    ex.hover += (ex.hoverGoal - ex.hover) * (reduceMotion ? 1 : 1 - Math.exp(-dt * 10));
-    ex.holder.position.z = ex.lift + GRID_HOVER_LIFT * ex.hover;
-    ex.holder.scale.setScalar(1 + GRID_HOVER_SCALE * ex.hover);
+    ex.holder.position.z = ex.lift;
   }
   updateCaption();
   camera.updateMatrixWorld();
@@ -2281,7 +2412,7 @@ function frame() {
     wantsRender = false;
   }
   adaptResolution(dt, draw);
-  if (state.mode === 'gallery' && state.focused === null && moved) loadNextPhotos();
+  if (state.focused === null && moved) loadNextPhotos();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -2291,14 +2422,13 @@ requestAnimationFrame(frame);
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 let hovered = null;
-// Gallery: the print lifts 4 cm off the wall. Grid: the print grows a little and comes forward.
+// The print under the pointer lifts 4 cm off the wall.
 function setHoverGoal(i, on) {
   if (i === null) return;
-  if (state.mode === 'grid') exhibits[i].hoverGoal = on;
-  else exhibits[i].liftGoal = on ? 0.04 : 0;
+  exhibits[i].liftGoal = on ? 0.04 : 0;
 }
 function clearHover() {
-  exhibits.forEach((ex) => { ex.liftGoal = 0; ex.hoverGoal = 0; });
+  exhibits.forEach((ex) => { ex.liftGoal = 0; });
   hovered = null;
   canvas.classList.remove('is-hover');
 }
@@ -2307,7 +2437,7 @@ function pick(e) {
   const r = canvas.getBoundingClientRect();
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  const hit = raycaster.intersectObjects(exhibits.map((ex) => ex.built.photo), false)[0];
+  const hit = raycaster.intersectObjects(exhibits.filter((ex) => ex.group.visible).map((ex) => ex.built.photo), false)[0];
   return hit ? hit.object.userData.index : null;
 }
 
@@ -2337,10 +2467,10 @@ const caption = {
 };
 let captionFor = null;
 function updateCaption() {
-  const s = state.scrollS;
-  const landing = s < LANDING_END;
+  const u = inLap(state.scrollS);
+  const landing = u < LANDING_END;
   caption.root.classList.toggle('is-hidden', landing);
-  const i = THREE.MathUtils.clamp(Math.round(s), 0, S_MAX);
+  const i = THREE.MathUtils.clamp(Math.round(u), 0, S_MAX);
   if (i === captionFor) return;
   captionFor = i;
   state.current = i;
@@ -2353,7 +2483,7 @@ const walk = $('.sr-walk');
 walk.innerHTML = walkHTML();
 walk.addEventListener('focusin', (e) => {
   const i = Number(e.target.closest('[data-i]')?.dataset.i);
-  if (!Number.isNaN(i)) scrollToPrint(PRINTS[i].slot);
+  if (!Number.isNaN(i)) scrollToPrint(nearestSlot(PRINTS[i].slot));
 });
 // Each link is the print's own page; here it opens in place instead of reloading.
 walk.addEventListener('click', (e) => {
@@ -2368,28 +2498,23 @@ walk.addEventListener('click', (e) => {
 // them to the page) walk too: the view follows the finger, then settles on the next or previous print.
 // The first few pixels of movement decide which of the two a gesture is, so they never mix.
 // The corridor runs to the viewer's left, so the next print comes in from the left: dragging to the
-// right walks forward (as ArrowLeft does), dragging to the left walks back.
+// right walks forward (as ArrowLeft does), dragging to the left walks back. The full-screen view:
+// the same gesture slides the next or previous print in.
 const swipe = { on: false, dir: null, x0: 0, y0: 0, s0: 0, x: 0, t: 0, v: 0, ended: -1e9 };
 const swipePx = () => Math.max(160, view.w * 0.45);     // finger travel for one print
 function settleSwipe() {
   const moved = (swipe.x - swipe.x0) / swipePx();
   const flick = Math.abs(swipe.v) > 0.35 ? Math.sign(swipe.v) : 0;   // px per ms
   const d = flick || (Math.abs(moved) > 0.18 ? Math.sign(moved) : 0);
-  const from = swipe.s0;
-  let to;
-  if (!d) to = state.scrollS < S_MIN / 2 ? S_MIN : Math.round(THREE.MathUtils.clamp(state.scrollS, 0, S_MAX));
-  else if (from < S_MIN / 2) to = d > 0 ? 0 : S_MIN;                  // from the landing view
-  else {
-    const i = Math.round(from) + d;
-    to = i < 0 ? S_MIN : Math.min(S_MAX, i);
-  }
-  scrollToPrint(to);
+  if (state.mode === 'full') { slideTo(d); return; }
+  scrollToPrint(d ? stopNear(swipe.s0, d) : stopNear(state.scrollS));
 }
 const galleryEl = $('.gallery');
 galleryEl.addEventListener('touchstart', (e) => {
   if (swipe.on && swipe.dir === 'x') settleSwipe();
   swipe.on = false;
-  if (e.touches.length !== 1 || state.focused !== null || state.mode !== 'gallery' || e.target.closest('button, a')) return;
+  if (e.touches.length !== 1 || state.focused !== null || e.target.closest('button, a')) return;
+  if (state.mode === 'full') screenSettle();
   const t = e.touches[0];
   Object.assign(swipe, { on: true, dir: null, x0: t.clientX, y0: t.clientY, s0: state.scrollS, x: t.clientX, t: performance.now(), v: 0 });
 }, { passive: true });
@@ -2405,8 +2530,8 @@ galleryEl.addEventListener('touchmove', (e) => {
   const now = performance.now();
   if (now > swipe.t) swipe.v = 0.6 * swipe.v + 0.4 * ((t.clientX - swipe.x) / (now - swipe.t));
   swipe.x = t.clientX; swipe.t = now;
-  const s = THREE.MathUtils.clamp(swipe.s0 + dx / swipePx(), S_MIN, S_MAX);
-  scrollTo({ top: (s - S_MIN) * pxPerPrint(), behavior: 'instant' });
+  if (state.mode === 'full') { screen.drag = THREE.MathUtils.clamp(dx / swipePx(), -1, 1); screenShow(); return; }
+  scrollTo({ top: yOf(swipe.s0 + dx / swipePx()), behavior: 'instant' });
 }, { passive: true });
 const endSwipe = () => {
   if (!swipe.on) return;
@@ -2420,14 +2545,20 @@ galleryEl.addEventListener('touchend', endSwipe, { passive: true });
 galleryEl.addEventListener('touchcancel', endSwipe, { passive: true });
 
 addEventListener('keydown', (e) => {
-  if (state.focused !== null || state.mode === 'grid' || document.querySelector('dialog[open]')) return;
+  if (state.focused !== null || document.querySelector('dialog[open]')) return;
   if (e.target.closest('input, textarea, select, .mode')) return;
-  const landing = state.scrollS < LANDING_END;
-  // Left advances (the corridor runs to the viewer's left); Right goes back.
+  // Left advances (the corridor runs to the viewer's left); Right goes back. Both loop.
+  if (state.mode === 'full') {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); screenStep(1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); screenStep(-1); }
+    else if (e.key === 'Enter' && (e.target === document.body || e.target === canvas)) { e.preventDefault(); openPrint(screenPrint(0)); }
+    return;
+  }
+  const landing = inLap(state.scrollS) < LANDING_END;
   if (e.key === 'ArrowLeft' || e.key === 'ArrowDown' || e.key === 'PageDown') {
-    e.preventDefault(); scrollToPrint(landing ? 0 : Math.min(S_MAX, state.current + 1));
+    e.preventDefault(); scrollToPrint(stopNear(state.scrollS, 1));
   } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'PageUp') {
-    e.preventDefault(); scrollToPrint(state.current <= 0 ? S_MIN : state.current - 1);
+    e.preventDefault(); scrollToPrint(stopNear(state.scrollS, -1));
   } else if (e.key === 'Enter' && (e.target === document.body || e.target === canvas)) {
     e.preventDefault(); if (!landing) openPrint(SLOTS[state.current][0]);
   }
@@ -2539,9 +2670,10 @@ panel.addEventListener('close', () => {
   if (i !== null) {
     relayout(exhibits[i]);
     if (state.mode === 'gallery') {
-      scrollToPrint(PRINTS[i].slot, false);
-      state.scrollS = PRINTS[i].slot;
-    }
+      const to = nearestSlot(PRINTS[i].slot);
+      scrollToPrint(to, false);
+      state.scrollS = to;
+    } else if (state.mode === 'full') screenShowPrint(i);
   }
   document.body.classList.remove('is-focused');
   setView(false);
@@ -2564,7 +2696,6 @@ panel.addEventListener('click', (e) => {
 // drags the zoomed print to look around. At normal size a sideways swipe opens the next or previous
 // print (dragging right goes forward, as in the gallery). A tap on the black around the print closes
 // it, as a click does; a tap on the print does nothing (no zoom on a tap).
-const WALK_ORDER = SLOTS.flat();
 function stepPrint(d) {
   const k = WALK_ORDER.indexOf(state.focused) + d;
   if (k >= 0 && k < WALK_ORDER.length) openPrint(WALK_ORDER[k]);
@@ -2645,9 +2776,10 @@ addEventListener('gesturechange', (e) => { if (gest.pts.size) e.preventDefault()
 // Every logo goes home: any open print, cart or page closes, and the gallery returns to the landing view.
 function goHome() {
   const home = () => {
-    galleryScroll = 0;
+    const to = lapOf(state.mode === 'gallery' ? state.scrollS : sOf(galleryScroll)) * PERIOD + S_MIN;
+    galleryScroll = yOf(to);
     if (state.mode !== 'gallery') setMode('gallery');
-    else { scrollToPrint(S_MIN, false); state.scrollS = S_MIN; }
+    else { scrollToPrint(to, false); state.scrollS = to; }
   };
   const printOpen = panel.open;
   // After the panel's own close handler, which returns to the print that was open.
@@ -2805,7 +2937,7 @@ $('.cart-items').addEventListener('click', (e) => {
 });
 renderCart();
 
-/* ---------- Checkout: contact, shipping and billing details ---------- */
+/* ---------- Checkout: contact details and the pickup place ---------- */
 
 // Order summary beside the form: cart items, voucher / discount code, totals.
 function cartLines() {
@@ -2865,7 +2997,7 @@ $('.discount input', checkoutDlg).addEventListener('input', (e) => {
 });
 
 const checkoutForm = $('.checkout-form');
-const billingBox = $('.billing', checkoutForm);
+const pickupBox = $('.pickup', checkoutForm);
 const FIELD_ERRORS = {
   valueMissing: 'שדה חובה',
   typeMismatch: 'כתובת אימייל לא תקינה',
@@ -2884,14 +3016,17 @@ $('[data-back-to-cart]', checkoutDlg).addEventListener('click', () => {
   cartDlg.showModal();
 });
 
-// Billing address: same as shipping, or a separate one (its fields only required when shown).
-function syncBilling() {
-  const separate = checkoutForm.elements.billingSame.value === 'no';
-  billingBox.hidden = !separate;
-  $$('input', billingBox).forEach((i) => { i.disabled = !separate; });
+// Pickup place: one of the two must be chosen (the message sits under the choices).
+function pickupError(show) {
+  let msg = $('.field__error', pickupBox);
+  const bad = show && !checkoutForm.elements.pickup.value;
+  $$('input', pickupBox).forEach((i) => { if (bad) i.setAttribute('aria-invalid', 'true'); else i.removeAttribute('aria-invalid'); });
+  if (!bad) { msg?.remove(); return false; }
+  if (!msg) { msg = document.createElement('small'); msg.className = 'field__error'; pickupBox.append(msg); }
+  msg.textContent = 'יש לבחור מקום איסוף';
+  return true;
 }
-checkoutForm.addEventListener('change', (e) => { if (e.target.name === 'billingSame') syncBilling(); });
-syncBilling();
+checkoutForm.addEventListener('change', (e) => { if (e.target.name === 'pickup') pickupError(false); });
 
 function fieldError(input) {
   const label = input.closest('.field');
@@ -2913,18 +3048,15 @@ checkoutForm.addEventListener('submit', (e) => {
   const status = $('.checkout-status', checkoutForm);
   const inputs = $$('input:not([type="radio"]):not(:disabled):not([name="website"])', checkoutForm);
   inputs.forEach(fieldError);
-  const bad = inputs.find((i) => !i.validity.valid);
+  // The first problem in the form's order: contact fields, then the pickup place, then the terms.
+  const noPickup = pickupError(true);
+  const bad = inputs.find((i) => !i.validity.valid && i.name !== 'terms') || (noPickup && $('input', pickupBox)) || inputs.find((i) => !i.validity.valid);
   if (bad) { bad.focus(); status.textContent = 'נא להשלים את השדות המסומנים.'; return; }
 
   const f = Object.fromEntries(new FormData(checkoutForm));
-  const address = (pre) => ({
-    city: f[`${pre}city`], street: f[`${pre}street`], house: f[`${pre}house`],
-    apartment: f[`${pre}apartment`] || '', zip: f[`${pre}zip`],
-  });
   const order = {
     customer: { firstName: f.firstName, lastName: f.lastName, email: f.email, phone: f.phone },
-    shipping: address(''),
-    billing: f.billingSame === 'no' ? address('billing_') : null,
+    pickup: f.pickup,
     items: cartLines().map(({ p, it }) => ({ id: p.id, size: it.size, finish: it.finish, qty: it.qty })),
     discountCode: discount ? discount.code : '',
     termsAccepted: true,          // the customer ticked "קראתי ואני מסכים/ה לתקנון האתר"
@@ -2960,7 +3092,8 @@ async function sendOrder(order) {
   else if (data.error === 'rate') status.innerHTML = `נשלחו כמה הזמנות ברצף. אפשר לנסות שוב בעוד כמה דקות, או להתקשר: ${contact}.`;
   else if (data.error === 'invalid') {
     const input = data.field && checkoutForm.elements[data.field];
-    if (input instanceof HTMLInputElement) { input.setAttribute('aria-invalid', 'true'); input.focus(); }
+    if (data.field === 'pickup') { pickupError(true); $('input', pickupBox).focus(); }
+    else if (input instanceof HTMLInputElement) { input.setAttribute('aria-invalid', 'true'); input.focus(); }
     status.textContent = 'חלק מהפרטים אינם תקינים. נא לבדוק אותם ולנסות שוב.';
   } else {
     // The order did not reach the shop: say so, and offer the customer's own email as a way round.
@@ -2970,7 +3103,6 @@ async function sendOrder(order) {
 }
 
 function orderText(o) {
-  const addr = (a) => `${a.street} ${a.house}${a.apartment ? `, דירה ${a.apartment}` : ''}, ${a.city}, ${a.zip}`;
   const lines = cartLines();
   const { subtotal, off, total } = orderTotals();
   return [
@@ -2978,14 +3110,12 @@ function orderText(o) {
     '',
     `סכום ביניים: ${formatILS(subtotal)}`,
     ...(off ? [`הנחה (${discount.code}): −${formatILS(off)}`] : []),
-    'משלוח: חינם',
     `סה״כ לתשלום: ${formatILS(total)}`,
     '',
     `שם: ${o.customer.firstName} ${o.customer.lastName}`,
     `אימייל: ${o.customer.email}`,
     `טלפון: ${o.customer.phone}`,
-    `כתובת למשלוח: ${addr(o.shipping)}`,
-    `כתובת לחיוב: ${o.billing ? addr(o.billing) : 'זהה לכתובת המשלוח'}`,
+    `מקום איסוף: ${pickupOf(o.pickup)?.label || ''} (בתיאום מראש)`,
     '',
     'קראתי ואני מסכים/ה לתקנון האתר.',
   ].join('\n');
@@ -2997,7 +3127,7 @@ function orderDone(order, data) {
   $('.order-no', doneBox).textContent = data.number;
   $('.order-email', doneBox).textContent = order.customer.email;
   $('.order-done__mail', doneBox).hidden = data.customerSent === false;
-  $('.order-done__next', doneBox).textContent = `${data.weekend ? 'ההזמנה התקבלה בסוף השבוע, ולכן אטפל בה החל מיום ראשון. ' : ''}אצור איתך קשר ${data.contactBy || 'בתוך יום עסקים אחד'} כדי להשלים את התשלום.`;
+  $('.order-done__next', doneBox).textContent = `${data.weekend ? 'ההזמנה התקבלה בסוף השבוע, ולכן אטפל בה החל מיום ראשון. ' : ''}אצור איתך קשר ${data.contactBy || 'בתוך יום עסקים אחד'} כדי להשלים את התשלום ולתאם את האיסוף.`;
   checkoutDlg.classList.add('is-done');
   $('#checkout-title').textContent = 'אישור הזמנה';
   doneBox.hidden = false;
@@ -3010,7 +3140,7 @@ function orderDone(order, data) {
   $('.discount__status', checkoutDlg).textContent = '';
   renderCart();
   checkoutForm.reset();
-  syncBilling();
+  pickupError(false);
 }
 $('.order-done__close', doneBox).addEventListener('click', () => checkoutDlg.close());
 checkoutDlg.addEventListener('close', () => {
@@ -3023,7 +3153,7 @@ checkoutDlg.addEventListener('close', () => {
 // Already in the built pages (build.mjs); filled here too so the unbuilt page works the same.
 $('.info-body').innerHTML = bioHTML();
 
-/* ---------- About & cart: print, frame, shipping and returns, contact, legal ---------- */
+/* ---------- About & cart: print, frame, pickup and returns, contact, legal ---------- */
 $('.about-sections', panel).innerHTML = SECTIONS;
 $('#info .drawer__more').innerHTML = infoMoreHTML();
 $('#cart .drawer__more').innerHTML = cartMoreHTML();
@@ -3093,6 +3223,7 @@ function occlusionReport() {
   };
   const test = (label) => {
     camera.position.copy(goalPos); camera.lookAt(goalLook); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
+    updateRigs(goalAngle); corridor.updateMatrixWorld(true);
     const hitObj = decor.find((o) => inside(o, goalPos));
     if (hitObj) collisions.push(`${label} ${hitObj.userData.owner}`);
     for (const ex of exhibits) {
@@ -3112,10 +3243,13 @@ function occlusionReport() {
     }
   };
   // Full / Detail previews happen in the black product view, where nothing stands in front of the print.
-  for (let s = S_MIN; s <= S_MAX + 1e-6; s += 0.05) { walkGoal(s); test(`walk s=${s.toFixed(2)}`); }
+  for (let s = LAP_FROM; s <= LAP_FROM + PERIOD + 1e-6; s += 0.05) { walkGoal(s); test(`walk s=${s.toFixed(2)}`); }
   return { blocked: [...blocked].map(([k, v]) => `${k} (${v})`), collisions };
 }
 if (location.search.includes('check')) {
   window.occlusionReport = occlusionReport;
-  window.__dbg = { THREE, scene, homeScene, gridBox, camera, renderer, exhibits, state, spot };   // dev-only handle for automated checks
+  window.__dbg = {
+    THREE, scene, homeScene, camera, renderer, exhibits, state, spot, screen, yOf, sOf, PERIOD, LAP_FROM, rigs, screenStep,
+    walkGoal, setWalkFov, updateRigs, goal: () => ({ pos: goalPos.clone(), look: goalLook.clone(), angle: goalAngle }),
+  };   // dev-only handle for automated checks
 }

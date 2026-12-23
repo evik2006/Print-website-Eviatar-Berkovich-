@@ -1,6 +1,6 @@
 // Orders: checking an order, pricing it from the catalogue, business days, and the two emails.
 // Used by api/order.js (the files in api/ whose names start with "_" are not web addresses).
-import { SHOP, PRINTS, DISCOUNTS, sizeOf, finishOf, priceOf, formatILS } from '../prints.js';
+import { SHOP, PRINTS, DISCOUNTS, sizeOf, finishOf, priceOf, formatILS, pickupOf } from '../prints.js';
 
 /* ---------- Checking ---------- */
 
@@ -24,21 +24,9 @@ export function checkOrder(body) {
   if (!EMAIL.test(customer.email)) return { error: 'invalid', field: 'email' };
   if (!PHONE.test(customer.phone)) return { error: 'invalid', field: 'phone' };
 
-  const address = (a, prefix) => {
-    a = a || {};
-    const out = {};
-    for (const [k, max, required] of [['city', 80, true], ['street', 80, true], ['house', 10, true], ['apartment', 10, false], ['zip', 10, true]]) {
-      const t = clean(a[k], max);
-      if ((required && !t) || t.length > max) return { error: 'invalid', field: prefix + k };
-      out[k] = t;
-    }
-    return out;
-  };
-  const shipping = address(body.shipping, '');
-  if (shipping.error) return shipping;
-  const billingSame = body.billing == null;
-  const billing = billingSame ? null : address(body.billing, 'billing_');
-  if (billing?.error) return billing;
+  // No shipping: the customer picks where to collect the order (Tel Aviv or Rehovot).
+  const pickup = pickupOf(body.pickup);
+  if (!pickup) return { error: 'invalid', field: 'pickup' };
 
   if (!Array.isArray(body.items) || !body.items.length || body.items.length > 20) return { error: 'invalid', field: 'items' };
   const items = [];
@@ -58,7 +46,7 @@ export function checkOrder(body) {
     discount = { code, amount };
   }
   const total = subtotal - (discount ? discount.amount : 0);
-  return { order: { customer, shipping, billing, items, subtotal, discount, total } };
+  return { order: { customer, pickup, items, subtotal, discount, total } };
 }
 
 export function orderNumber(date, random) {
@@ -100,7 +88,6 @@ export function israelDateTime(date) {
 const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const plain = (t) => String(t).replace(/[⁦-⁩]/g, '');
 const money = (n) => formatILS(n);
-const addr = (a) => `${a.street} ${a.house}${a.apartment ? `, דירה ${a.apartment}` : ''}, ${a.city}, ${a.zip}`;
 const HOURS = 'ימי עסקים: ראשון עד חמישי, ושישי עד 13:00.';
 
 function lines(o) {
@@ -151,7 +138,6 @@ function html({ intro, o, number, when, contact, footer }) {
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:12px;">
       ${row('סכום ביניים', money(o.subtotal))}
       ${o.discount ? row(`הנחה (<span dir="ltr">${esc(o.discount.code)}</span>)`, `−${money(o.discount.amount)}`) : ''}
-      ${row('משלוח', 'חינם')}
       <tr><td colspan="2" style="padding:8px 0 0;border-top:1px solid ${C.line};font-size:0;line-height:0;">&nbsp;</td></tr>
       ${row('סה״כ לתשלום', money(o.total), true)}
     </table>
@@ -160,8 +146,7 @@ function html({ intro, o, number, when, contact, footer }) {
       ${detail('שם', esc(`${c.firstName} ${c.lastName}`))}
       ${detail('טלפון', link(`tel:${esc(c.phone.replace(/[^\d+]/g, ''))}`, esc(c.phone)))}
       ${detail('אימייל', link(`mailto:${esc(c.email)}`, esc(c.email)))}
-      ${detail('כתובת למשלוח', esc(addr(o.shipping)))}
-      ${detail('כתובת לחיוב', o.billing ? esc(addr(o.billing)) : 'זהה לכתובת המשלוח')}
+      ${detail('מקום איסוף', `${esc(o.pickup.label)} (בתיאום מראש)`)}
     </table>
     ${contact}
   </td></tr>
@@ -179,25 +164,23 @@ function text({ intro, o, number, when, contact, footer }) {
     ...lines(o).map((l) => `${l.name} — ${l.detail} — ${l.price}`), '',
     `סכום ביניים: ${money(o.subtotal)}`,
     ...(o.discount ? [`הנחה (${o.discount.code}): −${money(o.discount.amount)}`] : []),
-    'משלוח: חינם',
     `סה״כ לתשלום: ${money(o.total)}`, '',
     'פרטי ההזמנה',
     `שם: ${c.firstName} ${c.lastName}`,
     `טלפון: ${c.phone}`,
     `אימייל: ${c.email}`,
-    `כתובת למשלוח: ${addr(o.shipping)}`,
-    `כתובת לחיוב: ${o.billing ? addr(o.billing) : 'זהה לכתובת המשלוח'}`, '',
+    `מקום איסוף: ${o.pickup.label} (בתיאום מראש)`, '',
     contact, '',
     footer,
   ].join('\n');
 }
 
-// To the customer: the summary, and when the shop will be in touch to arrange payment.
+// To the customer: the summary, and when the shop will be in touch to arrange payment and pickup.
 export function customerEmail(o, number, date) {
   const by = contactBy(date);
   const when = israelDateTime(date);
   const weekend = by.weekend ? 'ההזמנה התקבלה בסוף השבוע, ולכן אטפל בה החל מיום ראשון. ' : '';
-  const nextStep = `${weekend}אצור איתך קשר ${by.text} כדי להשלים את התשלום. התשלום אינו מתבצע באתר, וההזמנה תושלם רק לאחר התשלום.`;
+  const nextStep = `${weekend}אצור איתך קשר ${by.text} כדי להשלים את התשלום ולתאם את האיסוף מ${o.pickup.label}. התשלום אינו מתבצע באתר, וההזמנה תושלם רק לאחר התשלום. ההדפס מוכן לאיסוף בתוך עד 30 ימי עסקים.`;
   const parts = {
     o, number, when,
     footer: `${esc(SHOP.contactName)}<br>טלפון: <a href="tel:${SHOP.contactPhone}" dir="ltr" style="color:${C.muted};">${SHOP.contactPhone}</a><br>אימייל: <a href="mailto:${SHOP.contactEmail}" dir="ltr" style="color:${C.muted};">${SHOP.contactEmail}</a><br><a href="${SHOP.siteUrl}" dir="ltr" style="color:${C.muted};">${SHOP.siteUrl.replace('https://', '')}</a><br><br>${HOURS} לשאלות אפשר פשוט להשיב למייל הזה.`,
@@ -224,7 +207,7 @@ export function shopEmail(o, number, date, termsAcceptedAt) {
   const by = contactBy(date);
   const when = israelDateTime(date);
   const c = o.customer;
-  const todo = `לחזור ללקוח ${by.text} לתיאום התשלום.`;
+  const todo = `לחזור ללקוח ${by.text} לתיאום התשלום והאיסוף מ${o.pickup.label}.`;
   const consent = `הלקוח אישר את תקנון האתר (${israelDateTime(termsAcceptedAt)}).`;
   const parts = { o, number, when };
   return {

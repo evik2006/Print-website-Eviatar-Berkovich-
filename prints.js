@@ -16,6 +16,15 @@ export const SHOP = {
   portfolioUrl: 'https://eviatarberkovich.com',
 };
 
+// No shipping: every order is picked up in person, by appointment arranged after the order. The
+// customer picks one of these places on the order form; the exact address is given when arranging.
+export const PICKUP = [
+  { id: 'tel-aviv', label: 'תל אביב' },
+  { id: 'rehovot', label: 'רחובות' },
+];
+export const pickupOf = (id) => PICKUP.find((p) => p.id === id);
+export const PICKUP_NOTE = 'איסוף עצמי מתל אביב או מרחובות, בתיאום מראש לאחר ההזמנה. ההדפס מוכן לאיסוף בתוך עד 30 ימי עסקים.';
+
 // Gift vouchers and discount codes, entered on the checkout page (case doesn't matter).
 // { type: 'percent', value: 10 } takes 10% off; { type: 'amount', value: 200 } takes ₪200 off.
 export const DISCOUNTS = {
